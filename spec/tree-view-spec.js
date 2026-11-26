@@ -1735,11 +1735,15 @@ describe("TreeView construction", () => {
 
         await treeView.removeSelectedEntries();
 
-        expect(lumine.notifications.addError).toHaveBeenCalledOnceWith("Failed to move to Trash", {
-          description: treeView.formatTrashEnabledMessage(),
-          detail: `Path: ${paths[0]}\n${errors[0].message}\n\nPath: ${paths[1]}\n${errors[1].message}`,
-          dismissable: true,
-        });
+        expect(lumine.notifications.addError).toHaveBeenCalledOnceWith(
+          "Failed to move 2 entries to Trash",
+          {
+            description: treeView.formatTrashEnabledMessage(),
+            detailCollapsed: true,
+            detail: `Path: ${paths[0]}\n${errors[0].message}\n\nPath: ${paths[1]}\n${errors[1].message}`,
+            dismissable: true,
+          },
+        );
         for (const selectedPath of paths) {
           expect(treeView.emitter.emit).toHaveBeenCalledWith("delete-entry-failed", {
             pathToDelete: selectedPath,
