@@ -1852,7 +1852,7 @@ describe("TreeView construction", () => {
   });
 
   describe("revealing a path", () => {
-    it("reveals the whole collapsed path before its directory watchers settle", async () => {
+    it("mounts the whole collapsed path once before its directory watchers settle", async () => {
       treeView = new TreeView({});
       const target = path.join(__dirname, path.basename(__filename));
       const projectPath = path.resolve(__dirname, "..");
@@ -1868,21 +1868,25 @@ describe("TreeView construction", () => {
         watchedPaths.push(this.path);
         return watchGate;
       });
-      spyOn(treeView, "scrollToEntry");
+      const render = spyOn(treeView, "renderVisibleRows").and.callThrough();
+      let revealedRow;
+      const scroll = spyOn(treeView, "scrollToEntry").and.callFake((entry) => {
+        revealedRow = treeView.elementForTreeEntry(entry);
+      });
 
       const revealPromise = treeView.revealPath(target, { show: false, focus: false });
       const settled = jasmine.createSpy("settled");
       revealPromise.then(settled, settled);
 
       try {
-        await conditionPromise(
-          () => watchedPaths.length === 2 && treeView.selectedEntry()?.getPath() === target,
-        );
+        await conditionPromise(() => watchedPaths.length === 2 && scroll.calls.any());
 
         expect(watchedPaths).toEqual([projectPath, __dirname]);
-        expect(treeView.entryForPath(target)).toBeDefined();
+        expect(render).toHaveBeenCalledTimes(1);
+        expect(revealedRow).toBeTruthy();
+        expect(revealedRow).toBe(treeView.entryForPath(target));
         expect(treeView.selectedEntry()?.getPath()).toBe(target);
-        expect(treeView.scrollToEntry).toHaveBeenCalledWith(treeView.selectedEntry(), true);
+        expect(scroll).toHaveBeenCalledOnceWith(treeView.selectedEntry(), true);
         expect(settled).not.toHaveBeenCalled();
       } finally {
         releaseWatch();
@@ -1959,9 +1963,11 @@ describe("TreeView construction", () => {
       expect(treeView.scrollToEntry.calls.mostRecent().args[0].getPath()).toBe(secondTarget);
     });
 
-    it("keeps the newer reveal selected when an older directory load finishes later", async () => {
+    it("reveals another file under the same root while an older reveal is still loading", async () => {
       treeView = new TreeView({});
       await treeView.roots[0].expand();
+      treeView.roots[0].collapse(true);
+      treeView.selectEntry(treeView.roots[0]);
       const firstTarget = __filename;
       const secondTarget = path.resolve(__dirname, "..", "lib", "tree-view.js");
       let releaseLoad;
@@ -1977,12 +1983,18 @@ describe("TreeView construction", () => {
       const firstReveal = treeView.revealPath(firstTarget, { show: false, focus: false });
       try {
         await conditionPromise(() => treeView.treeEntryForPath(__dirname)?.isExpanded);
+        expect(treeView.entryForPath(__dirname)).toBeUndefined();
+        treeView.expandDirectory();
+        treeView.moveDown();
+        expect(treeView.selectedEntry()).toBe(treeView.roots[0]);
         await treeView.revealPath(secondTarget, { show: false, focus: false });
         expect(treeView.selectedEntry()?.getPath()).toBe(secondTarget);
+        expect(treeView.entryForPath(secondTarget)).toBeDefined();
       } finally {
         releaseLoad();
         await firstReveal;
       }
+      expect(treeView.entryForPath(firstTarget)).toBeDefined();
       expect(treeView.selectedEntry()?.getPath()).toBe(secondTarget);
       expect(treeView.scrollToEntry.calls.mostRecent().args[0].getPath()).toBe(secondTarget);
     });

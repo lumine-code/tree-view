@@ -86,7 +86,7 @@ module.exports = {
 
 Entries are only rendered while their parent directory is expanded, so `entryForPath` returns `undefined` for a collapsed subtree even though the path exists on disk. Do not use it to test existence.
 
-`revealPath` reads each ancestor's filesystem metadata asynchronously before continuing along the path, then publishes each completed directory listing in one update. The target is selected and scrolled into view once its ancestors have loaded, without waiting for every directory watcher to become ready; the returned promise settles after that remaining expansion work finishes. A newer reveal, selection or project change takes precedence over an older load. A directory reveals like a file: it is expanded, selected and scrolled to.
+`revealPath` reads each ancestor's filesystem metadata asynchronously and publishes the newly opened branch together once the path is ready. The target is selected and scrolled into view once its ancestors have loaded, without waiting for every directory watcher to become ready; the returned promise settles after that remaining expansion work finishes. A newer reveal, selection or project change takes precedence over an older load. A directory reveals like a file: it is expanded, selected and scrolled to.
 
 Pass `navigation: true` for an explicit navigation action, such as revealing a favourite. Once the target is selected, it reveals the tree's transient scrollbar even when the target is already visible and no scroll occurs. The default is false, so automatic following, state restoration and other programmatic reveals do not signal navigation activity; native scroll movement continues to reveal its moving scrollport normally.
 
