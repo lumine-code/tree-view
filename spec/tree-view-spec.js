@@ -194,6 +194,33 @@ describe("TreeView.entryForPath", () => {
   });
 });
 
+describe("TreeView.treeEntryForPath", () => {
+  it("filters only path candidates and falls back past an ignored ancestor", () => {
+    function directory(entryPath) {
+      return {
+        getPath: () => entryPath,
+        isPathEqual: (candidate) => candidate === entryPath,
+        contains: (candidate) => candidate.startsWith(`${entryPath}/`),
+      };
+    }
+
+    const root = directory("/root");
+    const ignored = directory("/root/ignored");
+    const unrelated = directory("/another-root");
+    const entries = new Set([unrelated, root, ignored]);
+    const tree = {
+      treeEntries: entries,
+      projectEntries: entries,
+      isEntryFiltered: jasmine
+        .createSpy("isEntryFiltered")
+        .and.callFake((entry) => entry === ignored),
+    };
+
+    expect(TreeView.prototype.treeEntryForPath.call(tree, "/root/ignored/file.dat")).toBe(root);
+    expect(tree.isEntryFiltered.calls.allArgs()).toEqual([[root], [ignored]]);
+  });
+});
+
 describe("TreeView directory disclosure clicks", () => {
   let previousDoubleClick;
 
