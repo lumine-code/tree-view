@@ -22,6 +22,7 @@
   --tree-view-root-name-text-transform: none;
 
   contain: size;
+  position: relative;
   overflow: hidden;
   z-index: 2;
   -webkit-user-select: none;
@@ -31,6 +32,19 @@
   padding: var(--tree-view-padding);
   font-size: var(--ui-unit);
   background: var(--tree-view-background);
+
+  &.tree-view-loading .tree-view-viewport {
+    visibility: hidden;
+  }
+
+  > .dock-loading {
+    position: absolute;
+    inset: 0;
+
+    &[hidden] {
+      display: none;
+    }
+  }
 
   .tree-view-viewport {
     position: relative;

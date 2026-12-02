@@ -137,6 +137,30 @@ describe("TreeView restoring expanded descendants", () => {
     return snapshots;
   }
 
+  it("presents a project loading status before exposing restored rows and selection", async () => {
+    const rootLoad = gate();
+    holdDirectoryLoads(new Map([[projectPath, [rootLoad]]]));
+    const rootFile = fullPath("A/B/two.txt");
+    const restoring = track(
+      treeView.restoreState({
+        directoryExpansionStates: {
+          [projectPath]: { isExpanded: true },
+          [otherProjectPath]: { isExpanded: false },
+        },
+        selectedPaths: [rootFile],
+      }),
+    );
+
+    expect(treeView.rootsLoadingView.hidden).toBeFalse();
+    expect(treeView.element.classList.contains("tree-view-loading")).toBeTrue();
+    await conditionPromise(() => rootLoad.started);
+    rootLoad.resolve();
+    await restoring;
+
+    expect(treeView.rootsLoadingView.hidden).toBeTrue();
+    expect(treeView.treeEntryForPath(rootFile)).toBe(treeView.selectedEntry());
+  });
+
   it("publishes A, remembered-open B and its files in one update", async () => {
     const { parent, expandedRows, collapsedRows } = await prepareExpandedTree(["A/B"]);
     const childLoad = gate();
