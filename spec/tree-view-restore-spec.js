@@ -161,6 +161,33 @@ describe("TreeView restoring expanded descendants", () => {
     expect(treeView.treeEntryForPath(rootFile)).toBe(treeView.selectedEntry());
   });
 
+  it("withdraws a missing project root before revealing the remaining tree", async () => {
+    const missingCheck = gate();
+    const stat = fs.promises.stat.bind(fs.promises);
+    spyOn(fs.promises, "stat").and.callFake((filePath, ...args) => {
+      if (filePath !== projectPath) return stat(filePath, ...args);
+      return missingCheck.promise.then(() => {
+        throw Object.assign(new Error("Missing project root"), { code: "ENOENT" });
+      });
+    });
+
+    const restoring = track(
+      treeView.restoreState({
+        directoryExpansionStates: {
+          [projectPath]: { isExpanded: false },
+          [otherProjectPath]: { isExpanded: false },
+        },
+      }),
+    );
+    expect(treeView.rootsLoadingView.hidden).toBeFalse();
+    missingCheck.resolve();
+    await restoring;
+
+    expect(treeView.rootsLoadingView.hidden).toBeTrue();
+    expect(treeView.roots.map((root) => root.getPath())).toEqual([otherProjectPath]);
+    expect(treeView.selectedEntry()?.getPath()).toBe(otherProjectPath);
+  });
+
   it("publishes A, remembered-open B and its files in one update", async () => {
     const { parent, expandedRows, collapsedRows } = await prepareExpandedTree(["A/B"]);
     const childLoad = gate();
