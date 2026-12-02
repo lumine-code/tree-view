@@ -1319,6 +1319,7 @@ describe("TreeView construction", () => {
 
   it("keeps registered root sections before mounted project rows", () => {
     treeView = new TreeView({});
+    const rebuildVisibleRows = spyOn(treeView, "rebuildVisibleRows").and.callThrough();
     const section = treeView.addSpecialRoot({
       name: "Recent",
       className: "recent",
@@ -1327,6 +1328,7 @@ describe("TreeView construction", () => {
       getEntries: () => [__filename],
     });
 
+    expect(rebuildVisibleRows).toHaveBeenCalledTimes(1);
     expect(treeView.list.firstElementChild).toBe(section.element);
     expect(section.element.nextElementSibling).toBe(
       treeView.elementForTreeEntry(treeView.roots[0]),
