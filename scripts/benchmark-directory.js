@@ -1,6 +1,6 @@
 // Measure the actual Directory listing/reconciliation implementation without UI
-// or Git status work. Compare a saved baseline against the current checkout:
-// node scripts/benchmark-directory.js --baseline ../.dev/<run>/directory-baseline.js --output ../.dev/<run>/results.json
+// or Git status work. Compare a saved baseline against the current checkout.
+// node scripts/benchmark-directory.js --baseline /path/to/directory-baseline.js --output /path/to/results.json
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -47,8 +47,16 @@ const defaults = Object.fromEntries(
 );
 const settings = { ...defaults };
 settings.sortByBase = option("sort-by-base", "true") === "true";
-global.lumine = { config: { get: (key) => settings[key.replace("tree-view.", "")] } };
+global.lumine = {
+  config: { get: (key) => settings[key.replace("tree-view.", "")] },
+  repositories: { getBufferStatusSummary: () => undefined },
+};
 const observer = { observe: () => ({ repository: null, dispose() {} }) };
+const bufferStatusObserver = {
+  observe: observer.observe,
+  isModified: () => false,
+  hasModifiedDescendant: () => false,
+};
 function load(source, file, adapter) {
   const filename = path.join(root, "lib", file);
   const compiled = new Module(filename, module);
@@ -60,6 +68,7 @@ function load(source, file, adapter) {
     if (id === "./fs-compat") return adapter;
     if (id === "./helpers") return { repoForPath: () => null };
     if (id === "./repository-status-observer") return observer;
+    if (id === "./buffer-status-observer") return bufferStatusObserver;
     if (id === "./file")
       return load(fs.readFileSync(path.join(root, "lib", "file.js"), "utf8"), "file.js", adapter);
     return originalRequire(id);
@@ -87,10 +96,14 @@ function namesFor(count) {
     return `${index % 3 === 0 ? "Module" : "component"}-${number}.${["js", "test.js", "d.ts", "json"][index % 4]}`;
   });
 }
-const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "tree-view-benchmark-"));
 const output = path.resolve(
-  option("output", path.join(root, "..", ".dev", "tree-view-directory-results.json")),
+  option("output") ??
+    path.join(
+      fs.mkdtempSync(path.join(os.tmpdir(), "tree-view-benchmark-report-")),
+      "tree-view-directory-results.json",
+    ),
 );
+const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "tree-view-benchmark-"));
 const report = {
   node: process.version,
   platform: process.platform,
