@@ -1919,7 +1919,7 @@ describe("TreeView construction", () => {
         releaseWatch();
         await Promise.allSettled([revealPromise]);
       }
-      await revealPromise;
+      expect(await revealPromise).toBe("revealed");
 
       expect(settled).toHaveBeenCalled();
     });
@@ -1984,7 +1984,7 @@ describe("TreeView construction", () => {
         releaseFirstWatch();
         await Promise.allSettled([firstReveal, secondReveal]);
       }
-      await Promise.all([firstReveal, secondReveal]);
+      expect(await Promise.all([firstReveal, secondReveal])).toEqual(["cancelled", "revealed"]);
 
       expect(treeView.selectedEntry()?.getPath()).toBe(secondTarget);
       expect(treeView.scrollToEntry.calls.mostRecent().args[0].getPath()).toBe(secondTarget);
@@ -2014,12 +2014,14 @@ describe("TreeView construction", () => {
         treeView.expandDirectory();
         treeView.moveDown();
         expect(treeView.selectedEntry()).toBe(treeView.roots[0]);
-        await treeView.revealPath(secondTarget, { show: false, focus: false });
+        expect(await treeView.revealPath(secondTarget, { show: false, focus: false })).toBe(
+          "revealed",
+        );
         expect(treeView.selectedEntry()?.getPath()).toBe(secondTarget);
         expect(treeView.entryForPath(secondTarget)).toBeDefined();
       } finally {
         releaseLoad();
-        await firstReveal;
+        expect(await firstReveal).toBe("cancelled");
       }
       expect(treeView.entryForPath(firstTarget)).toBeDefined();
       expect(treeView.selectedEntry()?.getPath()).toBe(secondTarget);
@@ -2054,7 +2056,7 @@ describe("TreeView construction", () => {
         treeView.selectEntry(clicked);
       } finally {
         releaseLoad();
-        await revealing;
+        expect(await revealing).toBe("cancelled");
       }
       expect(treeView.selectedEntry()).toBe(clicked);
     });

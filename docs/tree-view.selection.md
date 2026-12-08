@@ -49,17 +49,28 @@ type TreeViewSelection = {
       expandTarget?: boolean;
       navigation?: boolean;
     },
-  ): Promise<void>;
+  ): Promise<"revealed" | "not-found" | "excluded" | "cancelled">;
 };
 ```
 
-| Member                    | Description                                                                                                            |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `selectedPaths()`         | Absolute paths of every selected entry, in tree order. Empty when nothing is selected.                                 |
-| `entryForPath(entryPath)` | The entry element for a path, or `undefined` if that path is not currently rendered.                                   |
-| `revealPath(filePath)`    | Expands the tree to the path, selects it, and scrolls it into view; `show: true` or `focus: true` also shows the tree. |
+| Member                    | Description                                                                                                                      |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `selectedPaths()`         | Absolute paths of the selected entries in tree order, including selected descendants of selected directories.                    |
+| `entryForPath(entryPath)` | The mounted element for the path. When no matching entry is visible, the lookup can return the closest visible project ancestor. |
+| `revealPath(filePath)`    | Expands the tree to an absolute path within a current project root, selects the entry, and scrolls it into view.                 |
 
-`getSelectionSnapshot()` returns the current immutable selection metadata without constructing the tree, touching the filesystem or materializing its visible rows. It returns an empty snapshot before the tree exists and after that activation is retired. Use its cached `count`, `paths` or `primary` in command availability predicates; `selectedPaths()` remains the execution API and may construct the tree. `onDidChangeSelection()` observes actual snapshot changes and returns a disposable. Tree selection changes also invalidate command availability.
+`getSelectionSnapshot()` and `onDidChangeSelection()` are passive. The snapshot is immutable and is empty before the tree exists. Use its cached `count`, `paths` or `primary` in command availability predicates. The subscription observes snapshot changes and returns a disposable. Tree selection changes also invalidate command availability.
+
+`selectedPaths()` and `entryForPath()` can create the tree during the activation. `selectedPaths()` returns an empty array when the selection is empty. `entryForPath()` returns `undefined` when its lookup result has no mounted element.
+
+| Result        | Meaning                                                                                                                                       |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"revealed"`  | The target was selected and scrolled into view, and any required watcher setup has finished.                                                  |
+| `"not-found"` | The target is missing, outside the project roots or specified by an invalid path.                                                             |
+| `"excluded"`  | A tree filter hides the target or one of its ancestors. The tree can determine this before reading a hidden directory.                        |
+| `"cancelled"` | A newer reveal, another selection action, a root update or retirement of the view or activation took precedence while the reveal was pending. |
+
+Unexpected errors surfaced by opening or expanding the tree reject the promise while the request is current.
 
 ## Minimal example
 
@@ -82,20 +93,22 @@ module.exports = {
 
 ## Behavior
 
-`selectedPaths` reflects the tree's current selection, which is not the same as the active editor. A command that should work from either needs its own fallback — the usual pattern is to prefer the tree selection when the tree has focus and the active editor's path otherwise.
+`selectedPaths()` reflects the tree's current selection. A command that works from both the tree and the editor can use the tree selection when the tree has focus and the active editor's path otherwise.
 
-Entries are only rendered while their parent directory is expanded, so `entryForPath` returns `undefined` for a collapsed subtree even though the path exists on disk. Do not use it to test existence.
+`entryForPath()` describes the mounted tree. For a path inside a collapsed directory it can return an ancestor's row. Use filesystem metadata to test whether a path exists on disk.
 
-`revealPath` reads each ancestor's filesystem metadata asynchronously and publishes the newly opened branch together once the path is ready. The target is selected and scrolled into view once its ancestors have loaded, without waiting for every directory watcher to become ready; the returned promise settles after that remaining expansion work finishes. A newer reveal, selection or project change takes precedence over an older load. A directory reveals like a file: it is expanded, selected and scrolled to.
+`revealPath()` loads ancestor listings asynchronously and publishes the newly opened branch together. It selects and scrolls to the target once the listings are ready, then waits for any remaining watcher setup before settling. Cancellation leaves any branch or selection already published in place until other UI actions change it.
 
-Pass `navigation: true` for an explicit navigation action, such as revealing a favourite. Once the target is selected, it reveals the tree's transient scrollbar even when the target is already visible and no scroll occurs. The default is false, so automatic following, state restoration and other programmatic reveals do not signal navigation activity; native scroll movement continues to reveal its moving scrollport normally.
+Pass `show: true` to open the tree or `focus: true` to open and focus it. The focus default comes from `tree-view.focusOnReveal`. Pass `center: false` to scroll the row into view without centering it, or `expandTarget: false` to preserve the target directory's expansion state.
 
-The service resolves against the live tree-view instance on each call, so holding the service object across a tree-view teardown and re-creation is safe.
+Pass `navigation: true` for an explicit navigation action such as revealing a favourite. Once the target is selected, the tree reveals its transient scrollbar even when the target is already visible. The option defaults to `false`.
+
+Each service object belongs to one package activation and follows the current tree view if it closes and reopens during that activation.
 
 ## Teardown
 
-Return a `Disposable` from `consumeTreeViewSelection` that drops your reference. The service object itself needs no disposal.
+Return a `Disposable` from `consumeTreeViewSelection` to drop the provider reference and dispose any subscriptions. After that activation ends, retained methods return an empty snapshot, an empty path array, `undefined` for an entry lookup, a no-op selection subscription or a promise that resolves to `"cancelled"`.
 
 ## Versioning
 
-`1.1.0` adds the optional `navigation` intent to `revealPath`; existing `^1.0.0` consumers remain compatible. Consumers requiring explicit navigation activity use `^1.1.0`. A change that breaks this shape gets a new service name rather than a new major version, and both sides move in the same release.
+Use `^1.1.0` for the contract documented above, including the optional `navigation` intent and the reveal results.

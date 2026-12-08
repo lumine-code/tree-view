@@ -328,9 +328,9 @@ describe("TreeView filtering without rebuilding the tree", () => {
     lumine.commands.dispatch(treeView.element, "tree-view:expand-item");
     expect(treeView.selectedEntry()).toBe(firstVisibleChild);
 
-    await treeView.revealPath(hiddenPath, { show: false, focus: false });
+    expect(await treeView.revealPath(hiddenPath, { show: false, focus: false })).toBe("excluded");
 
-    expect(treeView.selectedEntry()).toBe(parent);
+    expect(treeView.selectedEntry()).toBe(firstVisibleChild);
     expect(visiblePaths()).toContain(treeView.selectedEntry().getPath());
     expect(visiblePaths()).not.toContain(hiddenPath);
   });
