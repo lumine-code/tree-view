@@ -8,7 +8,7 @@ Fork of [pulsar-edit/pulsar](https://github.com/pulsar-edit/pulsar) (`packages/t
 
 - **Configurable click behavior**: open files and expand folders on single or double click.
 - **Open externally**: alt-click a file to open it in an external program through the `open-external` service.
-- **Flexible sorting**: choose locale-aware or natural sort, list folders before files, and group entries by base name.
+- **Flexible sorting**: choose locale-aware or natural sort, list folders before files, and sort files by name or by extension followed by name.
 - **Sticky navigation**: optionally keep the project root, or the root and every expanded ancestor directory, visible while scrolling.
 - **Native clipboard**: copy or cut entries across windows and external applications while preserving platform-specific duplicate names.
 - **Responsive file operations**: copy and move entries in a separate process with a cancellable operation queue.

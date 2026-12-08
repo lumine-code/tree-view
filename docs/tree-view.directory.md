@@ -68,7 +68,9 @@ module.exports = {
 
 Listing a directory does not create, show, focus, expand or select anything in the tree. It also works without a project folder and when the directory is outside the project. Consumption is passive: a consumer must provide its own fallback when the service is unavailable.
 
-Files follow `sortMethod` and `sortByBase`; directories are excluded, so `sortFoldersBeforeFiles` cannot change their relative order. Files hidden by `hideIgnoredNames` or `hideVcsIgnoredFiles` are excluded. Ignored-name patterns are relative to the most specific containing project folder, or to the requested directory outside the project. Symlinks to files are included under their displayed paths; directories, broken links and entries removed during the scan are excluded. Missing or unreadable directories yield an empty array.
+Files follow `sortMethod` and `sortByBase`. With `sortByExtension`, files are grouped by their final extension regardless of case, then sorted by name. Files without extensions come first, including dotfiles such as `.gitignore`. The result contains only files, so `sortFoldersBeforeFiles` has no effect on their order.
+
+Files hidden by `hideIgnoredNames` or `hideVcsIgnoredFiles` are excluded. Ignored-name patterns are relative to the most specific containing project folder, or to the requested directory outside the project. Symlinks to files are included under their displayed paths; directories, broken links and entries removed during the scan are excluded. Missing or unreadable directories yield an empty array.
 
 Each call reads a fresh snapshot. Changes during an asynchronous scan may make it stale; invalidate and request another listing when `onDidChange` or the directory watcher fires. `watchDirectory` uses core's nonrecursive observation and works outside project folders. Subscribe first, await its `ready` promise, then read the initial listing to avoid missing changes during watcher startup. Content-only updates do not change directory membership and do not invalidate the list. Readiness rejects when observation fails or is disposed before it is armed; runtime errors are reported to the console.
 

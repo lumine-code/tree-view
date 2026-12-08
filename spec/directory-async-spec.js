@@ -33,6 +33,7 @@ describe("TreeView Directory asynchronous initial loading", () => {
   const settings = {
     "tree-view.sortMethod": "default",
     "tree-view.sortByBase": true,
+    "tree-view.sortByExtension": false,
     "tree-view.sortFoldersBeforeFiles": true,
     "tree-view.squashDirectoryNames": false,
     "tree-view.hideIgnoredNames": false,
@@ -518,17 +519,24 @@ describe("TreeView Directory asynchronous initial loading", () => {
   });
 
   it("publishes one complete sorted listing and retains unchanged models on rescan", async () => {
-    entries = Array.from({ length: 600 }, (_, index) => ({
-      name: `file-${String(index).padStart(3, "0")}.txt`,
+    const extensions = ["css", "js", "txt"];
+    entries = Array.from({ length: 2400 }, (_, index) => ({
+      name: `file-${String(index).padStart(4, "0")}.${extensions[index % extensions.length]}`,
       kind: "file",
     }));
+    const expectedNames = extensions.flatMap((extension) =>
+      entries.filter((entry) => entry.name.endsWith(`.${extension}`)).map((entry) => entry.name),
+    );
+    entries.reverse();
+    lumine.config.set("tree-view.sortByExtension", true);
+    mockAsync("lstat", async () => statsFor("file"));
     const publications = [];
     const removed = [];
     directory.onDidAddEntries((models) => publications.push(models));
     directory.onDidRemoveEntries((models) => removed.push(models));
     await directory.reloadAsync();
     expect(publications.length).toBe(1);
-    expect(publications[0].map((model) => model.name)).toEqual(entries.map((entry) => entry.name));
+    expect(publications[0].map((model) => model.name)).toEqual(expectedNames);
     for (const [index, model] of publications[0].entries()) {
       expect(model.indexInParentDirectory).toBe(index);
     }
@@ -573,11 +581,12 @@ describe("TreeView Directory asynchronous initial loading", () => {
 
     lumine.config.set("tree-view.hideIgnoredNames", false);
     lumine.config.set("tree-view.sortFoldersBeforeFiles", false);
+    lumine.config.set("tree-view.sortByExtension", true);
     read.resolve(entries.map((entry) => entry.name));
     await loading;
     expect(Array.from(directory.entries.keys())).toEqual([
-      "a-file.txt",
       "ignored.tmp",
+      "a-file.txt",
       "z-directory",
     ]);
     expect(directory.entries.get("ignored.tmp").ignoredByName).toBe(true);
@@ -590,7 +599,7 @@ describe("TreeView Directory asynchronous initial loading", () => {
 
     lumine.config.set("tree-view.hideIgnoredNames", true);
     await directory.reloadAsync({ rescan: true });
-    expect(directory.getEntries()).toEqual(["a-file.txt", "ignored.tmp", "z-directory"]);
+    expect(directory.getEntries()).toEqual(["ignored.tmp", "a-file.txt", "z-directory"]);
     for (const [name, model] of originalModels) {
       expect(directory.entries.get(name)).toBe(model);
     }

@@ -9,6 +9,7 @@ describe("tree-view.directory", () => {
   const defaults = {
     "tree-view.sortMethod": "default",
     "tree-view.sortByBase": true,
+    "tree-view.sortByExtension": false,
     "tree-view.sortFoldersBeforeFiles": true,
     "tree-view.hideIgnoredNames": false,
     "tree-view.hideVcsIgnoredFiles": false,
@@ -128,10 +129,51 @@ describe("tree-view.directory", () => {
     ]);
   });
 
+  it("groups by the final extension before comparing names when enabled", async () => {
+    entries = ["d.css", "c.JS", "b.archive.CSS", "a.js", "README", ".gitignore", ".config.js"].map(
+      (name) => ({ name, kind: "file" }),
+    );
+    entries.push({ name: "styles.css", kind: "directory" });
+
+    expect(names(await service.listFiles(directoryPath))).toEqual([
+      ".config.js",
+      ".gitignore",
+      "a.js",
+      "b.archive.CSS",
+      "c.JS",
+      "d.css",
+      "README",
+    ]);
+
+    lumine.config.set("tree-view.sortByExtension", true);
+    expect(names(await service.listFiles(directoryPath))).toEqual([
+      ".gitignore",
+      "README",
+      "b.archive.CSS",
+      "d.css",
+      ".config.js",
+      "a.js",
+      "c.JS",
+    ]);
+  });
+
+  it("captures the sorting policy before an asynchronous scan", async () => {
+    entries = ["a.js", "b.css"].map((name) => ({ name, kind: "file" }));
+    const listing = service.listFiles(directoryPath);
+    lumine.config.set("tree-view.sortByExtension", true);
+
+    expect(names(await listing)).toEqual(["a.js", "b.css"]);
+    expect(names(await service.listFiles(directoryPath))).toEqual(["b.css", "a.js"]);
+  });
+
   it("uses the default tree order when sorting configuration is unavailable", async () => {
     const getConfig = lumine.config.get.bind(lumine.config);
     spyOn(lumine.config, "get").and.callFake((key, ...args) => {
-      if (key === "tree-view.sortMethod" || key === "tree-view.sortByBase") return undefined;
+      if (
+        ["tree-view.sortMethod", "tree-view.sortByBase", "tree-view.sortByExtension"].includes(key)
+      ) {
+        return undefined;
+      }
       return getConfig(key, ...args);
     });
     entries = ["IMG_3939 - Copy.png", "IMG_3939.png"].map((name) => ({ name, kind: "file" }));
@@ -271,6 +313,7 @@ describe("tree-view.directory", () => {
     const changedSettings = {
       "tree-view.sortMethod": "natural",
       "tree-view.sortByBase": false,
+      "tree-view.sortByExtension": true,
       "tree-view.sortFoldersBeforeFiles": false,
       "tree-view.hideIgnoredNames": true,
       "tree-view.hideVcsIgnoredFiles": true,
@@ -285,7 +328,7 @@ describe("tree-view.directory", () => {
       }
       lease.dispose();
       callback.calls.reset();
-      lumine.config.set("tree-view.sortByBase", true);
+      lumine.config.set("tree-view.sortByExtension", false);
       expect(callback).not.toHaveBeenCalled();
     } finally {
       lumine.config.set("core.ignoredNames", ignoredNames);

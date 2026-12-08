@@ -64,9 +64,15 @@
     },
     "sortByBase": {
       "title": "Sort By Base",
-      "description": "Sort by filename base and extension independently. Files with the same base name are grouped together.",
+      "description": "Compare filename bases before extensions when sorting by name.",
       "type": "boolean",
       "default": true
+    },
+    "sortByExtension": {
+      "title": "Sort By Extension",
+      "description": "Sort files by their final extension, then by name. Files without an extension come first among files.",
+      "type": "boolean",
+      "default": false
     },
     "duplicateCopyNameStyle": {
       "title": "Duplicate Copy Name Style",

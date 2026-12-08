@@ -49,15 +49,18 @@ function referenceNames(entries, { sortMethod, sortByBase, foldersFirst }) {
     return compare(aBase, bBase) || compare(aExt, bExt);
   };
 
-  // The original enumeration first sorts names, partitions directories and
-  // files, then sorts that partition again when folders are not kept first.
-  // Both sorts are stable: ties between a file and a directory keep the
-  // directory first even when the file appeared earlier in readdir.
-  const sorted = entries.slice().sort(compareNames);
-  const combined = sorted
-    .filter((entry) => entry.kind === "directory")
-    .concat(sorted.filter((entry) => entry.kind === "file"));
-  return (foldersFirst ? combined : combined.sort(compareNames)).map((entry) => entry.name);
+  return entries
+    .slice()
+    .sort((first, second) => {
+      const byKind = Number(second.kind === "directory") - Number(first.kind === "directory");
+      return (
+        (foldersFirst ? byKind : 0) ||
+        compareNames(first, second) ||
+        byKind ||
+        (first.name < second.name ? -1 : first.name > second.name ? 1 : 0)
+      );
+    })
+    .map((entry) => entry.name);
 }
 
 describe("TreeView Directory sorting and incremental enumeration", () => {
@@ -69,6 +72,7 @@ describe("TreeView Directory sorting and incremental enumeration", () => {
   const settings = {
     "tree-view.sortMethod": "default",
     "tree-view.sortByBase": true,
+    "tree-view.sortByExtension": false,
     "tree-view.sortFoldersBeforeFiles": true,
     "tree-view.squashDirectoryNames": false,
     "tree-view.hideIgnoredNames": false,
@@ -247,6 +251,51 @@ describe("TreeView Directory sorting and incremental enumeration", () => {
     expect(removed).toEqual([new Set([originalModels.get(originalName)])]);
     for (const [name, model] of originalModels) {
       if (name !== originalName) expect(directory.entries.get(name)).toBe(model);
+    }
+  });
+
+  it("uses the last suffix for files and deterministic spelling for collation ties", () => {
+    entries = [
+      { name: "z1.TS", kind: "file" },
+      { name: ".env.local", kind: "file" },
+      { name: "archive.tar.gz", kind: "file" },
+      { name: "a1.v2", kind: "file" },
+      { name: "z.v02", kind: "file" },
+      { name: "z01.ts", kind: "file" },
+      { name: "É.txt", kind: "file" },
+      { name: "e.txt", kind: "file" },
+      { name: "a.v1", kind: "file" },
+      { name: ".env", kind: "file" },
+      { name: "README.", kind: "file" },
+      { name: "x.v2", kind: "file" },
+      { name: "a0.v02", kind: "file" },
+      { name: "z.css", kind: "directory" },
+      { name: "a.js", kind: "directory" },
+    ];
+    const expected = [
+      "a.js",
+      "z.css",
+      ".env",
+      "README.",
+      "archive.tar.gz",
+      ".env.local",
+      "z01.ts",
+      "z1.TS",
+      "e.txt",
+      "É.txt",
+      "a.v1",
+      "a0.v02",
+      "z.v02",
+      "a1.v2",
+      "x.v2",
+    ];
+    for (const sortByBase of [true, false]) {
+      setSorting({ sortMethod: "default", sortByBase, foldersFirst: true });
+      lumine.config.set("tree-view.sortByExtension", true);
+      directory.reload();
+      expect(directory.getEntries()).toEqual(expected);
+      entries.reverse();
+      expect(directory.getEntries()).toEqual(expected);
     }
   });
 
