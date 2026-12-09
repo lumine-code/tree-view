@@ -7,7 +7,7 @@ Fork of [pulsar-edit/pulsar](https://github.com/pulsar-edit/pulsar) (`packages/t
 ## Features
 
 - **Configurable click behavior**: open files and expand folders on single or double click.
-- **Open externally**: alt-click a file to open it in an external program through the `open-external` service.
+- **Opening gestures**: choose how to open an entry, open it externally, or reveal it in the file manager.
 - **Flexible sorting**: choose locale-aware or natural sort, list folders before files, and sort files by name or by extension followed by name.
 - **Sticky navigation**: optionally keep the project root, or the root and every expanded ancestor directory, visible while scrolling.
 - **Native clipboard**: copy or cut entries across windows and external applications while preserving platform-specific duplicate names.
@@ -71,6 +71,8 @@ Commands available in `.tree-view-dialog`:
 
 ## Usage
 
+Alt+click opens Launcher for the clicked entry. Ctrl+Alt+click opens entries externally and Shift+Alt+click reveals them in the file manager. Both external gestures act on the whole selection when you click an entry in it. Clicking an unselected entry selects and acts on that entry alone.
+
 The ordinary rename confirmation changes the path without waiting for language servers to rewrite references. Choose Confirm and Update References when you want those edits; preparing them can take longer while a server analyzes the project.
 
 Tree view moves update the paths of open documents in the initiating workspace while preserving edits and view state. External renames follow the separate [document-move policy](https://github.com/lumine-code/lumine/blob/master/docs/file-watching.md#document-moves), keeping unsaved contents at their original path.
@@ -82,7 +84,8 @@ Tree view moves update the paths of open documents in the initiating workspace w
 - [`tree-view.roots`](docs/tree-view.roots.md): provided to let external packages register virtual root sections above the project folders.
 - [`tree-view.file-operations`](docs/tree-view.file-operations.md): provided to let integrations prepare for and observe file creation, copying, moving, renaming and deletion.
 - `busy-signal`: consumed to report copy and move operations on the busy indicator.
-- `launcher`: consumed to choose how to open a file after creating it.
+- `launcher`: consumed to choose how to open a clicked entry or a newly created file.
+- `open-external`: consumed to open or reveal selected entries with modified clicks.
 - `project-list`: consumed to add a "List projects" button to the empty project view.
 - `recent-list`: consumed to add a "Reopen a project" button to the empty project view.
 

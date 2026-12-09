@@ -5,7 +5,7 @@ const { createRequire } = require("node:module");
 const { CompositeDisposable } = require("lumine");
 
 describe("Tree View opening gestures", () => {
-  let tree, scratch, first, second, folder, previousPaths, disposables, commands, opening;
+  let tree, scratch, first, second, folder, previousPaths, disposables, actions, opening;
 
   beforeEach(async () => {
     jasmine.useRealClock();
@@ -31,35 +31,21 @@ describe("Tree View opening gestures", () => {
     first = tree.treeEntryForPath(path.join(scratch, "first.txt"));
     second = tree.treeEntryForPath(path.join(scratch, "second.txt"));
     folder = tree.treeEntryForPath(path.join(scratch, "folder"));
-    commands = [];
-    disposables = new CompositeDisposable(
-      lumine.commands.add("lumine-workspace", {
-        "launcher:open-resource": (event) => {
-          event.stopPropagation();
-          commands.push({
-            command: "launcher:open-resource",
-            paths: tree.selectedPaths(),
-            target: event.target,
-          });
-        },
-        "open-external:open": (event) => {
-          event.stopPropagation();
-          commands.push({
-            command: "open-external:open",
-            paths: tree.selectedPaths(),
-            target: event.target,
-          });
-        },
-        "open-external:show": (event) => {
-          event.stopPropagation();
-          commands.push({
-            command: "open-external:show",
-            paths: tree.selectedPaths(),
-            target: event.target,
-          });
-        },
-      }),
-    );
+    actions = [];
+    tree.launcher = {
+      async open({ path, pane }) {
+        actions.push({ action: "launcher", path, pane });
+      },
+    };
+    tree.openExternal = {
+      async openExternal(path) {
+        actions.push({ action: "openExternal", path });
+      },
+      async showInFolder(path) {
+        actions.push({ action: "showInFolder", path });
+      },
+    };
+    disposables = new CompositeDisposable();
     for (const [keymapPath, keymap] of pack.keymaps)
       disposables.add(lumine.keymaps.add(keymapPath, keymap));
     opening = spyOn(lumine.workspace, "open").and.callThrough();
@@ -95,12 +81,15 @@ describe("Tree View opening gestures", () => {
   }
 
   const nameFor = (entry) => tree.elementForTreeEntry(entry).querySelector(".name");
-  const expectCommand = (command, entry) => {
-    expect(commands).toEqual([{ command, paths: [entry.getPath()], target: tree.element }]);
+  const expectOpening = (action, entries, pane = lumine.workspace.getCenter().getActivePane()) => {
+    const paths = entries.map((entry) => entry.getPath());
+    expect(actions).toEqual(
+      paths.map((path) => (action === "launcher" ? { action, path, pane } : { action, path })),
+    );
     expect(opening).not.toHaveBeenCalled();
-    expect(tree.selectedPaths()).toEqual([entry.getPath()]);
+    expect(tree.selectedPaths()).toEqual(paths);
     expect(tree.selectOnMouseUp).toBeNull();
-    expect(tree.multiSelectEnabled()).toBe(false);
+    expect(tree.multiSelectEnabled()).toBe(entries.length > 1);
   };
 
   function registerDefaultViewer() {
@@ -126,29 +115,49 @@ describe("Tree View opening gestures", () => {
     return { viewer, open };
   }
 
-  it("opens the picker for an Alt left click without changing preview behavior", () => {
-    const event = click(nameFor(second), { altKey: true });
-
-    expect(event.defaultPrevented).toBe(true);
-    expectCommand("launcher:open-resource", second);
-  });
-
-  it("opens externally for Ctrl+Alt on a selected row without removing it from a multiple selection", () => {
+  it("opens Launcher for the clicked path and captures the active document pane", async () => {
     tree.selectEntry(first);
     tree.selectMultipleEntries(second);
     tree.showMultiSelectMenuIfNecessary();
-    tree.selectOnMouseUp = { cmdKey: true, shiftKey: false };
-    click(nameFor(first), { ctrlKey: true, altKey: true });
+    const pane = lumine.workspace.getCenter().getActivePane();
+    const otherPane = pane.splitRight();
+    pane.activate();
+    const open = tree.launcher.open;
+    spyOn(tree.launcher, "open").and.callFake(async (options) => {
+      await open(options);
+      otherPane.activate();
+    });
+    const event = click(nameFor(second), { altKey: true });
 
-    expectCommand("open-external:open", first);
+    expect(event.defaultPrevented).toBe(true);
+    expectOpening("launcher", [second], pane);
+    await flushMicrotasks();
+    expect(lumine.workspace.getCenter().getActivePane()).toBe(otherPane);
   });
 
-  it("selects only the previously unselected Ctrl+Alt target before dispatching externally", () => {
-    tree.selectEntry(first);
-    click(nameFor(second), { ctrlKey: true, altKey: true });
+  for (const [keys, modifiers, action] of [
+    ["Ctrl+Alt", { ctrlKey: true, altKey: true }, "openExternal"],
+    ["Shift+Alt", { shiftKey: true, altKey: true }, "showInFolder"],
+  ]) {
+    it(`retains and acts on the whole selection when ${keys} targets a selected row`, () => {
+      tree.selectEntry(first);
+      tree.selectMultipleEntries(second);
+      tree.showMultiSelectMenuIfNecessary();
+      tree.selectOnMouseUp = { cmdKey: true, shiftKey: false };
+      click(nameFor(second), modifiers);
 
-    expectCommand("open-external:open", second);
-  });
+      expectOpening(action, [first, second]);
+    });
+
+    it(`selects and acts on only the clicked row when ${keys} targets an unselected entry`, () => {
+      tree.selectEntry(folder);
+      tree.selectMultipleEntries(first);
+      tree.showMultiSelectMenuIfNecessary();
+      click(nameFor(second), modifiers);
+
+      expectOpening(action, [second]);
+    });
+  }
 
   it("adds a range on Ctrl/Cmd+Shift-click through both mouse-down and deferred mouse-up selection", () => {
     tree.selectEntry(folder);
@@ -172,20 +181,20 @@ describe("Tree View opening gestures", () => {
     expect(tree.selectOnMouseUp).toBeNull();
     expect(tree.multiSelectEnabled()).toBe(true);
     expect(opening).not.toHaveBeenCalled();
-    expect(commands).toEqual([]);
+    expect(actions).toEqual([]);
   });
 
-  for (const [modifiers, command] of [
-    [{ altKey: true }, "launcher:open-resource"],
-    [{ altKey: true, ctrlKey: true }, "open-external:open"],
-    [{ altKey: true, shiftKey: true }, "open-external:show"],
+  for (const [modifiers, action] of [
+    [{ altKey: true }, "launcher"],
+    [{ altKey: true, ctrlKey: true }, "openExternal"],
+    [{ altKey: true, shiftKey: true }, "showInFolder"],
   ]) {
-    it(`routes a directory disclosure to ${command} without expanding it`, () => {
+    it(`routes a directory disclosure to ${action} without expanding it`, () => {
       const toggle = spyOn(folder, "toggleExpansion").and.callThrough();
       const disclosure = tree.elementForTreeEntry(folder).querySelector(".tree-view-disclosure");
       click(disclosure, modifiers);
 
-      expectCommand(command, folder);
+      expectOpening(action, [folder]);
       expect(toggle).not.toHaveBeenCalled();
       expect(folder.isExpanded).toBe(false);
     });
@@ -198,7 +207,7 @@ describe("Tree View opening gestures", () => {
     const toggle = spyOn(folder, "toggleExpansion").and.callThrough();
     click(sticky.querySelector(".name"), { altKey: true, ctrlKey: true });
 
-    expectCommand("open-external:open", folder);
+    expectOpening("openExternal", [folder]);
     expect(toggle).not.toHaveBeenCalled();
   });
 
@@ -211,35 +220,68 @@ describe("Tree View opening gestures", () => {
     });
     const pinned = section.entries[0];
     click(nameFor(pinned), { altKey: true });
-    expectCommand("launcher:open-resource", pinned);
-    commands.length = 0;
+    expectOpening("launcher", [pinned]);
+    actions.length = 0;
     click(nameFor(section.root), { altKey: true, ctrlKey: true });
 
-    expect(commands).toEqual([]);
+    expect(actions).toEqual([]);
     expect(opening).not.toHaveBeenCalled();
   });
 
-  it("does not fall through to a preview or directory toggle when opening commands are unavailable", () => {
-    disposables.dispose();
+  it("opens a path once when its pinned and ordinary rows are both selected", () => {
+    const filePath = first.getPath();
+    const section = tree.addSpecialRoot({
+      name: "Recent",
+      className: "recent-gesture",
+      entryClassName: "recent-gesture-entry",
+      getEntries: () => [filePath],
+    });
+    const pinned = section.entries[0];
+    tree.selectEntry(first);
+    tree.selectMultipleEntries(pinned);
+    tree.showMultiSelectMenuIfNecessary();
+    click(nameFor(pinned), { ctrlKey: true, altKey: true });
+
+    expect(actions).toEqual([{ action: "openExternal", path: filePath }]);
+    expect(tree.selectedPaths()).toEqual([filePath, filePath]);
+    expect(tree.multiSelectEnabled()).toBe(true);
+    expect(opening).not.toHaveBeenCalled();
+  });
+
+  it("reports a rejected opening from a substituted provider", async () => {
+    const reveal = spyOn(tree.openExternal, "showInFolder").and.rejectWith(new Error("Rejected"));
+    const warning = spyOn(lumine.notifications, "addWarning");
+    click(nameFor(second), { shiftKey: true, altKey: true });
+    await flushMicrotasks();
+
+    expect(reveal).toHaveBeenCalledOnceWith(second.getPath());
+    expect(warning).toHaveBeenCalledOnceWith("Unable to run the selected opening action.", {
+      detail: "Rejected",
+      dismissable: true,
+    });
+    expect(opening).not.toHaveBeenCalled();
+  });
+
+  it("keeps opening gestures passive when their providers are unavailable", () => {
+    tree.launcher = null;
+    tree.openExternal = null;
     const toggle = spyOn(folder, "toggleExpansion").and.callThrough();
     const dispatch = spyOn(lumine.commands, "dispatch").and.callThrough();
-    click(nameFor(second), { altKey: true });
-    click(nameFor(folder), { ctrlKey: true, altKey: true });
-    click(nameFor(second), { shiftKey: true, altKey: true });
+    expect(click(nameFor(second), { altKey: true }).defaultPrevented).toBe(true);
+    expect(click(nameFor(folder), { ctrlKey: true, altKey: true }).defaultPrevented).toBe(true);
+    expect(click(nameFor(second), { shiftKey: true, altKey: true }).defaultPrevented).toBe(true);
 
-    expect(dispatch).toHaveBeenCalledWith(tree.element, "launcher:open-resource");
-    expect(dispatch).toHaveBeenCalledWith(tree.element, "open-external:open");
-    expect(dispatch).toHaveBeenCalledWith(tree.element, "open-external:show");
+    expect(dispatch).not.toHaveBeenCalled();
     expect(opening).not.toHaveBeenCalled();
     expect(toggle).not.toHaveBeenCalled();
-    expect(commands).toEqual([]);
+    expect(actions).toEqual([]);
   });
 
   it("keeps middle and right clicks out of the opening modifier gestures", () => {
     click(nameFor(second), { button: 1, altKey: true });
     click(nameFor(second), { button: 2, ctrlKey: true, altKey: true });
 
-    expect(commands).toEqual([]);
+    expect(actions).toEqual([]);
     expect(opening).not.toHaveBeenCalled();
   });
 
@@ -254,7 +296,7 @@ describe("Tree View opening gestures", () => {
       expect(open).toHaveBeenCalledTimes(1);
       const pane = lumine.workspace.paneForItem(viewer);
       expect(pane.getPendingItem()).toBe(allowPending ? viewer : null);
-      expect(commands).toEqual([]);
+      expect(actions).toEqual([]);
     });
 
     it(`selects a file range on Shift-click without opening files when automatic pending is ${allowPending}`, () => {
@@ -276,7 +318,7 @@ describe("Tree View opening gestures", () => {
       expect(tree.selectOnMouseUp).toBeNull();
       expect(opening).not.toHaveBeenCalled();
       expect(open).not.toHaveBeenCalled();
-      expect(commands).toEqual([]);
+      expect(actions).toEqual([]);
     });
   }
 
@@ -300,7 +342,7 @@ describe("Tree View opening gestures", () => {
     click(nameFor(second));
     expect(opening).not.toHaveBeenCalled();
     click(nameFor(second), { altKey: true });
-    expectCommand("launcher:open-resource", second);
+    expectOpening("launcher", [second]);
     click(nameFor(second), { detail: 2 });
 
     expect(await opening.calls.mostRecent().returnValue).toBe(viewer);
@@ -317,7 +359,7 @@ describe("Tree View opening gestures", () => {
     expect(range).toHaveBeenCalledOnceWith(folder);
     expect(opening).not.toHaveBeenCalled();
     expect(toggle).not.toHaveBeenCalled();
-    expect(commands).toEqual([]);
+    expect(actions).toEqual([]);
   });
 
   it("adds a clicked directory to the range without toggling it or dispatching a file action", () => {
@@ -335,7 +377,7 @@ describe("Tree View opening gestures", () => {
     expect(tree.selectedPaths()).toEqual([folder.getPath(), first.getPath(), second.getPath()]);
     expect(opening).not.toHaveBeenCalled();
     expect(toggle).not.toHaveBeenCalled();
-    expect(commands).toEqual([]);
+    expect(actions).toEqual([]);
   });
 
   it("keeps Enter on the default opener without a separate Shift+Enter action", () => {
