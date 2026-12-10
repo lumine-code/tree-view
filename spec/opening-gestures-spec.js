@@ -92,7 +92,7 @@ describe("Tree View opening gestures", () => {
     expect(tree.multiSelectEnabled()).toBe(entries.length > 1);
   };
 
-  function registerDefaultViewer() {
+  function registerDefaultViewer(ready) {
     const viewer = {
       element: document.createElement("div"),
       getURI: () => second.getPath(),
@@ -102,7 +102,9 @@ describe("Tree View opening gestures", () => {
         this.element.remove();
       },
     };
-    const open = jasmine.createSpy("open default viewer").and.returnValue(viewer);
+    const open = jasmine
+      .createSpy("open default viewer")
+      .and.callFake(() => (ready ? ready.then(() => viewer) : viewer));
     disposables.add(
       lumine.workspace.addPathOpener({
         id: "tree-opening-gesture-viewer",
@@ -348,6 +350,74 @@ describe("Tree View opening gestures", () => {
     expect(await opening.calls.mostRecent().returnValue).toBe(viewer);
     expect(lumine.workspace.paneForItem(viewer).getPendingItem()).toBeNull();
     expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  async function beginDelayedDoubleClick() {
+    const gate = Promise.withResolvers();
+    const { viewer, open } = registerDefaultViewer(gate.promise);
+    const promote = spyOn(tree, "openAfterPromise").and.callThrough();
+    try {
+      click(nameFor(second));
+      const preview = opening.calls.mostRecent().returnValue;
+      await conditionPromise(() => open.calls.count() === 1, "the pending viewer opener");
+      click(nameFor(second), { detail: 2 });
+      return { gate, viewer, open, preview, promotion: promote.calls.mostRecent().returnValue };
+    } catch (error) {
+      gate.resolve();
+      throw error;
+    }
+  }
+
+  for (const navigate of [false, true]) {
+    it(`pins a delayed preview in its own pane ${navigate ? "after navigating elsewhere" : "while staying in the tree"}`, async () => {
+      const center = lumine.workspace.getCenter();
+      const pane = center.getActivePane();
+      const other = pane.splitRight();
+      const otherItem = lumine.workspace.buildTextEditor();
+      other.activateItem(otherItem);
+      pane.activate();
+      tree.focus();
+      const { gate, viewer, open, preview, promotion } = await beginDelayedDoubleClick();
+      try {
+        if (navigate) other.activate();
+        const focus = tree.element.ownerDocument.activeElement;
+        gate.resolve();
+        expect(await preview).toBe(viewer);
+        expect(await promotion).toBe(viewer);
+
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(lumine.workspace.paneForItem(viewer)).toBe(pane);
+        expect(pane.getPendingItem()).toBeNull();
+        expect(center.getActivePane()).toBe(navigate ? other : pane);
+        expect(other.getActiveItem()).toBe(otherItem);
+        if (navigate) {
+          expect(tree.element.ownerDocument.activeElement).toBe(focus);
+          expect(opening).toHaveBeenCalledTimes(1);
+        }
+      } finally {
+        gate.resolve();
+        otherItem.destroy();
+      }
+    });
+  }
+
+  it("does not repeat a delayed open after the original pane closes", async () => {
+    const center = lumine.workspace.getCenter();
+    const pane = center.getActivePane();
+    const other = pane.splitRight();
+    pane.activate();
+    const { gate, viewer, open, preview, promotion } = await beginDelayedDoubleClick();
+    try {
+      await pane.destroy();
+    } finally {
+      gate.resolve();
+    }
+    await preview;
+    expect(await promotion).toBeUndefined();
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(opening).toHaveBeenCalledTimes(1);
+    expect(lumine.workspace.paneForItem(viewer)).toBeUndefined();
+    expect(center.getActivePane()).toBe(other);
   });
 
   for (const [gesture, openEntry] of [
