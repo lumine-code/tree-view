@@ -86,7 +86,7 @@ Tree view moves update the paths of open documents in the initiating workspace w
 - `busy-signal`: consumed to report copy and move operations on the busy indicator.
 - `launcher`: consumed to choose how to open a clicked entry or a newly created file.
 - `open-external`: consumed to open or reveal selected entries with modified clicks.
-- `project-list`: consumed to add a "List projects" button to the empty project view.
+- `project-list`: consumed to open the project picker in the window containing the empty view's "List projects" button.
 - `recent-list`: consumed to add a "Reopen a project" button to the empty project view.
 
 ## Customization

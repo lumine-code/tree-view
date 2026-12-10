@@ -56,7 +56,7 @@ describe("Tree View native lifetime and service ownership", () => {
   for (const [service, method, field] of services) {
     it(`retains the shared ${service} payload when one native connection retires`, () => {
       const view = tree();
-      const payload = { toggle() {}, create() {} };
+      const payload = { toggle() {}, create() {}, openPicker() {} };
       const first = consume(service, method);
       consume(service, method);
       leases.push(hub.provide(service, "1.0.0", payload));
@@ -69,8 +69,8 @@ describe("Tree View native lifetime and service ownership", () => {
 
     it(`restores the previous ${service} connection and retires manual leases with the package`, async () => {
       const view = tree();
-      const first = { toggle() {}, create() {} };
-      const second = { toggle() {}, create() {} };
+      const first = { toggle() {}, create() {}, openPicker() {} };
+      const second = { ...first };
       const old = main[method](first);
       leases.push(old);
       const newest = main[method](second);
