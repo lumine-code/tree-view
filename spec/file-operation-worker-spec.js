@@ -41,6 +41,47 @@ describe("TreeView file operation worker results", () => {
     expect(fs.readdirSync(rootPath).some((name) => name.includes(".lumine-copy-"))).toBe(false);
   });
 
+  it("keeps relative links pointing within the copied directory", async () => {
+    const sourcePath = path.join(rootPath, "source");
+    const destinationPath = path.join(rootPath, "destination");
+    fs.mkdirSync(sourcePath);
+    fs.writeFileSync(path.join(sourcePath, "file.txt"), "source");
+    fs.symlinkSync("file.txt", path.join(sourcePath, "link"), "file");
+
+    await copyPath(sourcePath, destinationPath, 1);
+    fs.writeFileSync(path.join(destinationPath, "file.txt"), "copy");
+
+    const destinationLink = path.join(destinationPath, "link");
+    expect(fs.readlinkSync(destinationLink)).toBe("file.txt");
+    expect(fs.readFileSync(destinationLink, "utf8")).toBe("copy");
+    expect(fs.readFileSync(path.join(sourcePath, "link"), "utf8")).toBe("source");
+  });
+
+  it("copies a dangling relative link as a link with the same target", async () => {
+    const sourcePath = path.join(rootPath, "source");
+    const destinationPath = path.join(rootPath, "destination");
+    fs.symlinkSync("missing.txt", sourcePath, "file");
+
+    expect(await copyPath(sourcePath, destinationPath, 1)).toEqual({
+      copied: true,
+      creates: [{ path: destinationPath, isDirectory: false }],
+    });
+    expect(fs.readlinkSync(destinationPath)).toBe("missing.txt");
+  });
+
+  it("retains the target of an absolute directory link or Windows junction", async () => {
+    const targetPath = path.join(rootPath, "target");
+    const sourcePath = path.join(rootPath, "source");
+    const destinationPath = path.join(rootPath, "destination");
+    fs.mkdirSync(targetPath);
+    fs.symlinkSync(targetPath, sourcePath, process.platform === "win32" ? "junction" : "dir");
+
+    await copyPath(sourcePath, destinationPath, 1);
+
+    expect(fs.readlinkSync(destinationPath)).toBe(fs.readlinkSync(sourcePath));
+    expect(fs.realpathSync.native(destinationPath)).toBe(fs.realpathSync.native(targetPath));
+  });
+
   it("cleans a partial destination and reports no creation when copying fails", async () => {
     const sourcePath = path.join(rootPath, "source");
     const destinationPath = path.join(rootPath, "destination");
@@ -177,6 +218,7 @@ describe("TreeView file operation worker results", () => {
     fs.mkdirSync(path.join(sourcePath, ".git", "objects"), { recursive: true });
     fs.writeFileSync(path.join(sourcePath, ".git", "HEAD"), "ref: refs/heads/master");
     fs.writeFileSync(path.join(sourcePath, "file.txt"), "contents");
+    fs.symlinkSync("file.txt", path.join(sourcePath, "link"), "file");
     forceCrossDeviceMove(sourcePath, destinationPath);
     const cp = fs.promises.cp.bind(fs.promises);
     spyOn(fs.promises, "cp").and.callFake(async (from, to, options) => {
@@ -194,6 +236,8 @@ describe("TreeView file operation worker results", () => {
     expect(fs.promises.rename).toHaveBeenCalledTimes(1);
     expect(fs.existsSync(sourcePath)).toBe(false);
     expect(fs.readFileSync(path.join(destinationPath, "file.txt"), "utf8")).toBe("contents");
+    expect(fs.readlinkSync(path.join(destinationPath, "link"))).toBe("file.txt");
+    expect(fs.readFileSync(path.join(destinationPath, "link"), "utf8")).toBe("contents");
   });
 
   it("keeps a complete EXDEV copy and reports concrete renames when source cleanup fails", async () => {
