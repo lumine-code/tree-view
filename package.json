@@ -190,12 +190,6 @@
       "type": "boolean",
       "default": true
     },
-    "alwaysOpenExisting": {
-      "title": "Always Open Existing",
-      "description": "When opening a file, always focus an already-existing view of the file even if it's in another pane.",
-      "type": "boolean",
-      "default": false
-    },
     "confirmDelete": {
       "title": "Confirm Delete",
       "description": "Ask for confirmation before moving files and directories to the system trash.",

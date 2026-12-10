@@ -16,7 +16,7 @@ describe("Tree View opening gestures", () => {
     fs.mkdirSync(path.join(scratch, "folder"));
     lumine.project.setPaths([scratch]);
     lumine.config.set("tree-view.fileDoubleClick", false);
-    lumine.config.set("tree-view.alwaysOpenExisting", false);
+    lumine.config.set("core.reuseOpenFilesAcrossPanes", false);
     lumine.config.set("core.allowPendingPaneItems", true);
     await lumine.packages.deactivatePackage("launcher");
     await lumine.packages.deactivatePackage("open-external");
@@ -348,6 +348,59 @@ describe("Tree View opening gestures", () => {
     expect(await opening.calls.mostRecent().returnValue).toBe(viewer);
     expect(lumine.workspace.paneForItem(viewer).getPendingItem()).toBeNull();
     expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  for (const [gesture, openEntry] of [
+    ["click", (entry) => click(nameFor(entry))],
+    [
+      "double-click mode",
+      (entry) => {
+        lumine.config.set("tree-view.fileDoubleClick", true);
+        click(nameFor(entry), { detail: 2 });
+      },
+    ],
+    [
+      "Enter",
+      (entry) => {
+        tree.selectEntry(entry);
+        lumine.commands.dispatch(tree.element, "tree-view:open-selected-entry");
+      },
+    ],
+  ]) {
+    for (const reuse of [false, true]) {
+      it(`opens from ${gesture} with cross-pane reuse ${reuse}`, async () => {
+        lumine.config.set("core.reuseOpenFilesAcrossPanes", reuse);
+        const filePath = second.getPath();
+        const originalPane = lumine.workspace.getCenter().getActivePane();
+        const original = await lumine.workspace.open(filePath, { pane: originalPane });
+        const otherPane = originalPane.splitRight();
+        opening.calls.reset();
+
+        openEntry(second);
+        const opened = await opening.calls.mostRecent().returnValue;
+
+        expect(lumine.workspace.paneForItem(opened)).toBe(reuse ? originalPane : otherPane);
+        expect(originalPane.itemForURI(filePath)).toBe(original);
+      });
+    }
+  }
+
+  it("opens the selected file in a new split when cross-pane reuse is enabled", async () => {
+    lumine.config.set("core.reuseOpenFilesAcrossPanes", true);
+    const filePath = second.getPath();
+    const center = lumine.workspace.getCenter();
+    const originalPane = center.getActivePane();
+    const original = await lumine.workspace.open(filePath, { pane: originalPane });
+    tree.selectEntry(second);
+    opening.calls.reset();
+
+    lumine.commands.dispatch(tree.element, "tree-view:open-selected-entry-right");
+    const opened = await opening.calls.mostRecent().returnValue;
+
+    expect(center.getPanes().length).toBe(2);
+    expect(lumine.workspace.paneForItem(opened)).toBe(center.getPanes()[1]);
+    expect(opened).not.toBe(original);
+    expect(originalPane.itemForURI(filePath)).toBe(original);
   });
 
   it("keeps Shift-click range selection for folders without requesting a text editor", () => {
