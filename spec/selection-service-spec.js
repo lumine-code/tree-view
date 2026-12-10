@@ -43,7 +43,7 @@ describe("Tree View selection service", () => {
     listeners = [];
     subscription = lumine.packages.serviceHub.consume(
       "tree-view.selection",
-      "^1.1.0",
+      "^1.0.0",
       (service) => {
         services.push(service);
       },
@@ -68,13 +68,21 @@ describe("Tree View selection service", () => {
   it("retires every captured method across deactivation and reactivation", async () => {
     expect(services.length).toBe(1);
     const retired = services[0];
-    const { getSelectionSnapshot, onDidChangeSelection, selectedPaths, entryForPath, revealPath } =
-      retired;
+    const {
+      getSelectionSnapshot,
+      getEntryForTarget,
+      onDidChangeSelection,
+      selectedPaths,
+      entryForPath,
+      revealPath,
+    } = retired;
     const visible = fixturePath("visible.txt");
     expect(await revealPath(visible, revealOptions)).toBe("revealed");
     expect(getSelectionSnapshot().paths).toEqual([visible]);
     expect(selectedPaths()).toEqual([visible]);
-    expect(entryForPath(visible)?.getPath()).toBe(visible);
+    const row = entryForPath(visible);
+    expect(row?.getPath()).toBe(visible);
+    expect(getEntryForTarget(row)).toEqual({ path: visible, kind: "file" });
     const retiredChanges = jasmine.createSpy("retired selection changes");
     const lateChanges = jasmine.createSpy(
       "selection changes after subscribing to a retired service",
@@ -85,6 +93,7 @@ describe("Tree View selection service", () => {
       expect(getSelectionSnapshot().paths).toEqual([]);
       expect(selectedPaths()).toEqual([]);
       expect(entryForPath(visible)).toBeUndefined();
+      expect(getEntryForTarget(row)).toBeNull();
       expect(await revealPath(visible, revealOptions)).toBe("cancelled");
     }
 
@@ -92,6 +101,7 @@ describe("Tree View selection service", () => {
     const deactivation = lumine.packages.deactivatePackage("tree-view");
     expect(selectedPaths()).toEqual([]);
     expect(getSelectionSnapshot().paths).toEqual([]);
+    expect(getEntryForTarget(row)).toBeNull();
     await deactivation;
     await expectRetired();
     listeners.push(onDidChangeSelection(lateChanges));
@@ -108,11 +118,74 @@ describe("Tree View selection service", () => {
     const target = fixturePath("nested", "second.txt");
     expect(await services[1].revealPath(target, revealOptions)).toBe("revealed");
     expect(services[1].selectedPaths()).toEqual([target]);
+    const currentRow = services[1].entryForPath(target);
+    expect(services[1].getEntryForTarget(currentRow)).toEqual({ path: target, kind: "file" });
+    expect(getEntryForTarget(currentRow)).toBeNull();
     expect(currentChanges).toHaveBeenCalled();
     await expectRetired();
     expect(services[1].selectedPaths()).toEqual([target]);
     expect(retiredChanges).not.toHaveBeenCalled();
     expect(lateChanges).not.toHaveBeenCalled();
+  });
+
+  it("reads the target row independently of selection and recognizes virtual headers", async () => {
+    const service = services[0];
+    const { mainModule } = lumine.packages.getActivePackage("tree-view");
+    const outside = document.createElement("div");
+    expect(service.getEntryForTarget(outside)).toBeNull();
+    expect(mainModule.treeView).toBeFalsy();
+
+    const visible = fixturePath("visible.txt");
+    const nested = fixturePath("nested");
+    expect(await service.revealPath(visible, revealOptions)).toBe("revealed");
+    const { treeView } = mainModule;
+    const folderRow = service.entryForPath(nested);
+    const folderTarget = folderRow.directoryName.firstChild;
+    const folder = { path: nested, kind: "directory" };
+
+    expect(service.getEntryForTarget(folderTarget)).toEqual(folder);
+    expect(service.getEntryForTarget(treeView.element)).toBeNull();
+    treeView.renderStickyHeaderEntries([folderRow.treeEntry]);
+    expect(service.getEntryForTarget(treeView.stickyHeaderList.querySelector(".name"))).toEqual(
+      folder,
+    );
+
+    const favourites = mainModule.provideTreeViewRoots().registerRoot({
+      name: "Favourites",
+      className: "selection-test-favourites",
+      getEntries: () => [visible],
+    });
+    listeners.push(favourites);
+    const headerTarget = favourites.element.querySelector(".tree-view-special-root .name");
+    expect(service.getEntryForTarget(headerTarget)).toEqual({
+      path: null,
+      kind: "synthetic-root",
+    });
+    expect(service.getSelectionSnapshot().paths).toEqual([visible]);
+  });
+
+  it("reads an owned row when the tree is moved to another document", async () => {
+    const service = services[0];
+    const file = fixturePath("visible.txt");
+    expect(await service.revealPath(file, revealOptions)).toBe("revealed");
+    const { treeView } = lumine.packages.getActivePackage("tree-view").mainModule;
+    const tree = treeView.element;
+    const { parentNode, nextSibling } = tree;
+    const row = service.entryForPath(file);
+    const target = row.fileName;
+    const otherDocument = document.implementation.createHTMLDocument();
+    const unrelatedRow = otherDocument.importNode(row, true);
+    unrelatedRow.treeEntry = row.treeEntry;
+    otherDocument.body.append(unrelatedRow, tree);
+
+    try {
+      expect(target.ownerDocument).toBe(otherDocument);
+      expect(service.getEntryForTarget(target)).toEqual({ path: file, kind: "file" });
+      expect(service.getEntryForTarget(unrelatedRow)).toBeNull();
+    } finally {
+      if (parentNode) parentNode.insertBefore(tree, nextSibling);
+      else document.adoptNode(tree);
+    }
   });
 
   it("distinguishes a selected file, missing paths, and exclusions", async () => {

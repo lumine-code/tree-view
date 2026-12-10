@@ -1,10 +1,10 @@
 # tree-view.selection
 
-Read what is selected in the tree, find the element for a path, and scroll a path into view.
+Read the tree selection or the entry at an event target, find the element for a path, and reveal a path.
 
 |             |                                                             |
 | ----------- | ----------------------------------------------------------- |
-| Version     | `1.1.0`                                                     |
+| Version     | `1.0.0`                                                     |
 | Provided by | `provideTreeViewSelection()` returning selection operations |
 | Consumed by | `consumeTreeViewSelection(treeView)`                        |
 | Owner       | `tree-view` (bundled)                                       |
@@ -19,7 +19,7 @@ In your `package.json`:
 {
   "consumedServices": {
     "tree-view.selection": {
-      "versions": { "^1.1.0": "consumeTreeViewSelection" }
+      "versions": { "^1.0.0": "consumeTreeViewSelection" }
     }
   }
 }
@@ -37,6 +37,9 @@ type TreeViewSelection = {
     entries: readonly { path: string; kind: string; projectRoot: boolean; removable: boolean }[];
     primary: { path: string; kind: string; projectRoot: boolean; removable: boolean } | null;
   }>;
+  getEntryForTarget(
+    target?: EventTarget | null,
+  ): { path: string; kind: "file" | "directory" } | { path: null; kind: "synthetic-root" } | null;
   onDidChangeSelection(callback: (snapshot: object) => void): Disposable;
   selectedPaths(): string[];
   entryForPath(entryPath: string): HTMLElement | undefined;
@@ -60,6 +63,8 @@ type TreeViewSelection = {
 | `revealPath(filePath)`    | Expands the tree to an absolute path within a current project root, selects the entry, and scrolls it into view.                 |
 
 `getSelectionSnapshot()` and `onDidChangeSelection()` are passive. The snapshot is immutable and is empty before the tree exists. Use its cached `count`, `paths` or `primary` in command availability predicates. The subscription observes snapshot changes and returns a disposable. Tree selection changes also invalidate command availability.
+
+`getEntryForTarget()` reads the row under the supplied target in the current tree view, including sticky headers. It returns an absolute path and kind for a file or directory. A virtual section header has kind `"synthetic-root"` and a `null` path. A target outside a row in the current view returns `null`. The lookup reads neither the filesystem nor the selection and leaves the view unopened if it does not exist.
 
 `selectedPaths()` and `entryForPath()` can create the tree during the activation. `selectedPaths()` returns an empty array when the selection is empty. `entryForPath()` returns `undefined` when its lookup result has no mounted element.
 
@@ -107,8 +112,8 @@ Each service object belongs to one package activation and follows the current tr
 
 ## Teardown
 
-Return a `Disposable` from `consumeTreeViewSelection` to drop the provider reference and dispose any subscriptions. After that activation ends, retained methods return an empty snapshot, an empty path array, `undefined` for an entry lookup, a no-op selection subscription or a promise that resolves to `"cancelled"`.
+Return a `Disposable` from `consumeTreeViewSelection` to drop the provider reference and dispose any subscriptions. After that activation ends, retained methods return an empty snapshot, an empty path array, `null` for a target lookup, `undefined` for a path lookup, a no-op selection subscription or a promise that resolves to `"cancelled"`.
 
 ## Versioning
 
-Use `^1.1.0` for the contract documented above, including the optional `navigation` intent and the reveal results.
+Use `^1.0.0` for the contract documented above.
