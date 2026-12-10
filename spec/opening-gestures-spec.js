@@ -437,6 +437,55 @@ describe("Tree View opening gestures", () => {
     });
   }
 
+  it("retries a canceled same-path preview before its first opener resolves", async () => {
+    const workspace = lumine.workspace;
+    const pane = workspace.getCenter().getActivePane();
+    const newerSelection = workspace.buildTextEditor();
+    pane.addItem(newerSelection);
+    tree.focus();
+
+    const gate = Promise.withResolvers();
+    const { viewer, open } = registerDefaultViewer();
+    const replacement = { ...viewer, element: document.createElement("div") };
+    const discard = spyOn(viewer, "destroy").and.callThrough();
+    open.and.returnValues(
+      gate.promise.then(() => viewer),
+      replacement,
+    );
+    const promote = spyOn(tree, "openAfterPromise").and.callThrough();
+    let preview, retry;
+    try {
+      click(nameFor(second));
+      preview = opening.calls.mostRecent().returnValue;
+      const { activation } = opening.calls.mostRecent().args[1];
+      await conditionPromise(() => open.calls.count() === 1, "the first preview opener");
+
+      pane.activateItem(newerSelection, { activatePane: true });
+      expect(activation.signal.aborted).toBe(true);
+      tree.focus();
+      click(nameFor(second), { detail: 2 });
+      retry = promote.calls.mostRecent().returnValue;
+
+      expect(opening).toHaveBeenCalledTimes(2);
+      if (opening.calls.count() !== 2) return;
+      await conditionPromise(() => open.calls.count() === 2, "the fresh Workspace opener", 1500);
+      expect(await retry).toBe(replacement);
+      expect(pane.getActiveItem()).toBe(replacement);
+      expect(pane.getPendingItem()).toBeNull();
+      expect(discard).not.toHaveBeenCalled();
+
+      gate.resolve();
+      expect(await preview).toBeUndefined();
+      await conditionPromise(() => discard.calls.any(), "the canceled preview to be disposed");
+      expect(discard).toHaveBeenCalledTimes(1);
+      expect(pane.getActiveItem()).toBe(replacement);
+    } finally {
+      gate.resolve();
+      await Promise.allSettled([preview, retry]);
+      newerSelection.destroy();
+    }
+  });
+
   async function beginDelayedDoubleClick() {
     const gate = Promise.withResolvers();
     const { viewer, open } = registerDefaultViewer(gate.promise);
