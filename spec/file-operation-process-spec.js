@@ -303,4 +303,90 @@ describe("TreeView file operation process", () => {
     expect(fs.existsSync(freshPath)).toBe(false);
     expect(fs.readFileSync(movedFreshPath, "utf8")).toBe("fresh");
   });
+
+  it("reopens the retained document after a real Tree View worker partially moves a directory", async () => {
+    jasmine.useRealClock();
+    jasmine.attachToDOM(lumine.workspace.getElement());
+    const source = path.join(rootPath, "source");
+    const destination = path.join(rootPath, "destination");
+    const original = path.join(source, "a-moved.txt");
+    const moved = path.join(destination, "a-moved.txt");
+    const retained = path.join(source, "z-conflict");
+    fs.mkdirSync(source);
+    fs.mkdirSync(destination);
+    fs.mkdirSync(path.join(destination, "z-conflict"));
+    fs.writeFileSync(original, "saved text");
+    fs.writeFileSync(retained, "source conflict");
+    const independent = path.join(rootPath, "independent.txt");
+    fs.writeFileSync(independent, "independent text");
+
+    const workspace = lumine.workspace;
+    const pack = await lumine.packages.activatePackage("tree-view");
+    const tree = pack.mainModule.getTreeViewInstance();
+    spyOn(tree, "resolveFileOperationConflict").and.resolveTo("replace");
+    const workerFinished = Promise.withResolvers();
+    const returnWorkerResult = Promise.withResolvers();
+    const run = tree.fileOperationProcess.run.bind(tree.fileOperationProcess);
+    spyOn(tree.fileOperationProcess, "run").and.callFake(async (...args) => {
+      try {
+        return await run(...args);
+      } catch (error) {
+        workerFinished.resolve(error);
+        await returnWorkerResult.promise;
+        throw error;
+      }
+    });
+
+    const editors = [];
+    let moving, opening;
+    try {
+      const editor = await workspace.open(original);
+      const untouched = await workspace.open(retained);
+      editors.push(editor, untouched);
+      await Promise.all(editors.map((item) => item.getBuffer().getFileWatchStartPromise()));
+      editor.setText("unsaved moved text");
+      untouched.setText("unsaved retained text");
+      const ownerPane = workspace.paneForItem(editor);
+      const independentPane = ownerPane.splitRight({ activate: false });
+
+      moving = tree.runFileMove(source, destination);
+      const failure = await Promise.race([workerFinished.promise, moving]);
+      expect(failure.code).toBe("EISDIR");
+      expect(failure.partial).toBeTrue();
+      expect(failure.renames).toEqual([{ oldPath: original, newPath: moved, isDirectory: false }]);
+      expect(fs.existsSync(original)).toBeFalse();
+      expect(fs.readFileSync(moved, "utf8")).toBe("saved text");
+      expect(workspace.hasPendingFileMoves()).toBeTrue();
+      expect(editor.getPath()).toBe(original);
+
+      const openCompleted = jasmine.createSpy("destination open completed");
+      opening = workspace.open(moved, { pane: ownerPane, searchAllPanes: true });
+      void opening.then(openCompleted, openCompleted);
+      const unrelated = await workspace.open(independent, {
+        pane: independentPane,
+        activatePane: false,
+      });
+      editors.push(unrelated);
+      expect(unrelated.getText()).toBe("independent text");
+      expect(openCompleted).not.toHaveBeenCalled();
+
+      returnWorkerResult.resolve();
+      await expectAsync(moving).toBeRejectedWith(failure);
+      const reopened = await opening;
+      if (reopened && reopened !== editor) editors.push(reopened);
+      expect(reopened).toBe(editor);
+      expect(workspace.hasPendingFileMoves()).toBeFalse();
+      expect(editor.getPath()).toBe(moved);
+      expect(editor.getText()).toBe("unsaved moved text");
+      expect(untouched.getPath()).toBe(retained);
+      expect(untouched.getText()).toBe("unsaved retained text");
+      expect(fs.readFileSync(retained, "utf8")).toBe("source conflict");
+      expect(fs.statSync(path.join(destination, "z-conflict")).isDirectory()).toBeTrue();
+    } finally {
+      returnWorkerResult.resolve();
+      await Promise.allSettled([moving, opening]);
+      for (const editor of editors) editor.destroy();
+      await lumine.packages.deactivatePackage("tree-view");
+    }
+  });
 });
