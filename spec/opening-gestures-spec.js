@@ -379,9 +379,11 @@ describe("Tree View opening gestures", () => {
       await conditionPromise(() => open.calls.count() === 1, "the direct double-click opener");
       other.activate();
       const focus = tree.element.ownerDocument.activeElement;
-      gate.resolve();
-
       expect(await request).toBeUndefined();
+      expect(discard).not.toHaveBeenCalled();
+
+      gate.resolve();
+      await conditionPromise(() => discard.calls.any(), "the late dock viewer to be discarded");
       expect(workspace.paneForItem(viewer)).toBeUndefined();
       expect(discard).toHaveBeenCalledTimes(1);
       expect(dock.getActiveItem()).toBe(selectedDockItem);
@@ -422,9 +424,11 @@ describe("Tree View opening gestures", () => {
         const request = opening.calls.mostRecent().returnValue;
         await conditionPromise(() => open.calls.count() === 1, "the delayed preview opener");
         pane.activateItem(newerSelection, { activatePane: true });
-        gate.resolve();
-
         expect(await request).toBeUndefined();
+        expect(discard).not.toHaveBeenCalled();
+
+        gate.resolve();
+        await conditionPromise(() => discard.calls.any(), "the late preview to be discarded");
         expect(pane.getPendingItem()).toBe(preview);
         expect(pane.hasItem(preview)).toBe(true);
         expect(pane.getActiveItem()).toBe(newerSelection);
