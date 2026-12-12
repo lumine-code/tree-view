@@ -262,6 +262,41 @@ describe("project-root drag and drop", () => {
     expect(lumine.project.getPaths()).toEqual(["target"]);
   });
 
+  it("ignores a cancelled leave and restores a marker at the same position after a real leave", () => {
+    const treeView = buildTree(["target"]);
+    handler = new RootDragAndDropHandler(treeView);
+    const event = dropEvent(
+      treeView.elementForTreeEntry(treeView.roots[0]),
+      new TestDataTransfer(),
+    );
+    event.relatedTarget = document.body;
+    spyOn(lumine.workspaceDrops, "inspect").and.returnValue({ kind: "project-roots" });
+    const frames = [];
+    spyOn(window, "requestAnimationFrame").and.callFake((callback) => frames.push(callback));
+    spyOn(window, "cancelAnimationFrame");
+
+    handler.onDragOver(event);
+    const marker = handler.placeholderEl;
+    expect(treeView.list.contains(marker)).toBeTrue();
+    handler.onDragLeave(event);
+    handler.onDragLeave(event);
+    expect(frames.length).toBe(1);
+    handler.onDragEnter(event);
+    expect(window.cancelAnimationFrame).toHaveBeenCalledWith(1);
+    frames[0]();
+    expect(handler.placeholderEl).toBe(marker);
+
+    handler.onDragLeave(event);
+    frames[1]();
+    expect(handler.placeholderEl).toBeNull();
+    handler.onDragOver(event);
+    expect(treeView.list.contains(handler.placeholderEl)).toBeTrue();
+    handler.onDragLeave(event);
+    handler.dispose();
+    expect(handler.leaveFrame.pending).toBeFalse();
+    expect(handler.placeholderEl).toBeNull();
+  });
+
   it("clears its insertion marker after a remote drag leaves the tree", async () => {
     const treeView = buildTree(["target"]);
     const emptyScrollerArea = document.createElement("div");

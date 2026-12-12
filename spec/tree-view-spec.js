@@ -3,7 +3,7 @@ const os = require("os");
 const path = require("path");
 const { pathToFileURL } = require("url");
 const { webUtils } = require("electron");
-const { Disposable, Emitter } = require("lumine");
+const { AnimationFrame, Disposable, Emitter } = require("lumine");
 const Directory = require("../lib/directory");
 const TreeView = require("../lib/tree-view");
 const TreeEntry = require("../lib/tree-entry");
@@ -913,6 +913,7 @@ describe("TreeView workspace file drags", () => {
     };
     const selectedEntries = new Set(entries);
     const treeView = {
+      dragImageFrame: new AnimationFrame(),
       rootDragAndDrop: { canDragStart: () => false },
       treeEntryForElement: () => entries[0],
       getSelectedEntries: () => entries,
@@ -926,8 +927,26 @@ describe("TreeView workspace file drags", () => {
     };
 
     TreeView.prototype.onDragStart.call(treeView, event);
-    return { dataTransfer, event };
+    return { dataTransfer, event, treeView };
   }
+
+  it("removes the previous drag image when a second drag starts before paint", () => {
+    const callbacks = [];
+    spyOn(window, "requestAnimationFrame").and.callFake((callback) => callbacks.push(callback));
+    const { dataTransfer, event, treeView } = dragEntries([
+      { kind: "file", parent: null, getPath: () => __filename },
+    ]);
+    const first = dataTransfer.setDragImage.calls.mostRecent().args[0];
+    expect(first.isConnected).toBeTrue();
+    TreeView.prototype.onDragStart.call(treeView, event);
+    const second = dataTransfer.setDragImage.calls.mostRecent().args[0];
+    expect(first.isConnected).toBeFalse();
+    expect(second.isConnected).toBeTrue();
+    expect(callbacks.length).toBe(1);
+    callbacks[0]();
+    expect(second.isConnected).toBeFalse();
+    expect(treeView.dragImage).toBeNull();
+  });
 
   it("publishes selected files through the workspace drop protocol", () => {
     const firstPath = path.join(__dirname, "tree-view-spec.js");
@@ -1013,6 +1032,23 @@ describe("TreeView construction", () => {
     expect(treeView.operationStatus.parentElement).toBe(treeView.element);
     expect(treeView.operationStatus.hidden).toBe(true);
     expect(treeView.fileOperationProcess.childProcess).toBeUndefined();
+  });
+
+  it("retires the empty project's deferred focus check on destruction", () => {
+    lumine.project.setPaths([]);
+    treeView = new TreeView({});
+    const clear = spyOn(treeView.addProjectsView, "clearSelection");
+    const callbacks = [];
+    spyOn(window, "requestAnimationFrame").and.callFake((callback) => callbacks.push(callback));
+    spyOn(window, "cancelAnimationFrame");
+    treeView.element.dispatchEvent(new FocusEvent("focusout"));
+    treeView.element.dispatchEvent(new FocusEvent("focusout"));
+    expect(callbacks.length).toBe(1);
+    expect(treeView.focusOutFrame.pending).toBeTrue();
+    treeView.destroy();
+    expect(treeView.focusOutFrame.pending).toBeFalse();
+    callbacks[0]();
+    expect(clear).not.toHaveBeenCalled();
   });
 
   it("defaults to sliding headers and observes exit behavior changes without recreating the tree", async () => {
@@ -2475,6 +2511,8 @@ describe("TreeView row model and sticky headers", () => {
 
   function stickyHarness() {
     const treeView = Object.create(TreeView.prototype);
+    treeView.element = document.createElement("div");
+    treeView.stickyHeaderUpdateFrame = new AnimationFrame();
     treeView.stickyHeaderMode = "directories";
     treeView.stickyHeaderExitBehavior = "slide";
     treeView.scroller = document.createElement("div");
@@ -3019,18 +3057,22 @@ describe("TreeView row model and sticky headers", () => {
   });
 
   it("updates immediately on scroll instead of waiting for another animation frame", () => {
-    const treeView = {
-      stickyHeaderMode: "directories",
-      stickyHeaderUpdateFrame: 42,
-      updateStickyHeaderOverlay: jasmine.createSpy("updateStickyHeaderOverlay"),
-    };
+    const treeView = stickyHarness();
+    treeView.stickyHeaderList = document.createElement("ol");
+    treeView.visibleRows = [];
+    const render = spyOn(treeView, "renderStickyHeaderEntries");
+    const request = spyOn(window, "requestAnimationFrame").and.returnValue(42);
     spyOn(window, "cancelAnimationFrame");
 
-    TreeView.prototype.updateStickyHeadersOnScroll.call(treeView);
+    treeView.scheduleStickyHeadersUpdate();
+    treeView.scheduleStickyHeadersUpdate();
+    expect(request).toHaveBeenCalledTimes(1);
+    treeView.updateStickyHeadersOnScroll();
 
     expect(window.cancelAnimationFrame).toHaveBeenCalledWith(42);
-    expect(treeView.stickyHeaderUpdateFrame).toBeNull();
-    expect(treeView.updateStickyHeaderOverlay).toHaveBeenCalled();
+    expect(treeView.stickyHeaderUpdateFrame.pending).toBeFalse();
+    request.calls.first().args[0]();
+    expect(render).toHaveBeenCalledTimes(1);
   });
 
   it("clips sticky paint to the scrollport before the scrollbar", () => {
@@ -3209,20 +3251,17 @@ describe("TreeView row model and sticky headers", () => {
   });
 
   it("keeps the package-owned state and clears the overlay when disabled", () => {
-    const treeView = {
-      element: document.createElement("div"),
-      scheduleStickyHeadersUpdate: jasmine.createSpy("scheduleStickyHeadersUpdate"),
-      renderStickyHeaderEntries: jasmine.createSpy("renderStickyHeaderEntries"),
-    };
-
-    TreeView.prototype.setStickyHeaderMode.call(treeView, "directories");
+    const treeView = stickyHarness();
+    spyOn(treeView, "renderStickyHeaderEntries");
+    treeView.setStickyHeaderMode("directories");
     expect(treeView.element.classList.contains("sticky-headers")).toBe(true);
-    expect(treeView.scheduleStickyHeadersUpdate).toHaveBeenCalled();
+    expect(treeView.stickyHeaderUpdateFrame.pending).toBeTrue();
 
-    TreeView.prototype.setStickyHeaderMode.call(treeView, "roots");
+    treeView.setStickyHeaderMode("roots");
     expect(treeView.element.classList.contains("sticky-headers")).toBe(true);
 
-    TreeView.prototype.setStickyHeaderMode.call(treeView, "none");
+    treeView.setStickyHeaderMode("none");
+    expect(treeView.stickyHeaderUpdateFrame.pending).toBeFalse();
     expect(treeView.element.classList.contains("sticky-headers")).toBe(false);
     expect(treeView.renderStickyHeaderEntries).toHaveBeenCalledWith([]);
   });
