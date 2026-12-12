@@ -157,6 +157,87 @@ describe("tree entries with unsaved buffers", () => {
     expect(renamed.status).toBe("modified");
   });
 
+  it("moves a modified buffer between ancestor sets and notifies a shared parent once", () => {
+    const target = path.join(root, "sub");
+    const otherPath = path.join(target, "example.txt");
+    fs.mkdirSync(target);
+    fs.writeFileSync(otherPath, "original\n");
+    const parentChanged = jasmine.createSpy("parent");
+    const registration = observer.observe({ path: root }, parentChanged);
+    try {
+      buffer.insert([0, 0], "changed");
+      expect(observer.hasModifiedDescendant(target)).toBeFalse();
+      parentChanged.calls.reset();
+      buffer.setPath(otherPath);
+      expect(parentChanged).toHaveBeenCalledTimes(1);
+      expect(observer.hasModifiedDescendant(root)).toBeTrue();
+      expect(observer.hasModifiedDescendant(target + path.sep)).toBeTrue();
+      buffer.setPath(filePath);
+      expect(observer.hasModifiedDescendant(target)).toBeFalse();
+      buffer.destroy();
+      expect(observer.hasModifiedDescendant(root)).toBeFalse();
+    } finally {
+      registration.dispose();
+    }
+  });
+
+  it("checks a directory without enumerating modified files in sibling trees", () => {
+    const index = new observer.BufferStatusObserver();
+    const directory = path.join(root, "src");
+    const target = path.join(directory, "target.js");
+    const add = (filePath) => {
+      const buffer = { getFileState: () => "modified", getPath: () => filePath };
+      const state = { key: null, path: null };
+      index.updateBuffer(buffer, state);
+      return () => index.updateBuffer(buffer, state, true);
+    };
+    for (let i = 0; i < 2000; i++) add(path.join(root, "src-other", i + ".js"));
+    const closeFirst = add(target);
+    const closeSecond = add(target);
+    let enumerated = 0;
+    index.modifiedPaths[Symbol.iterator] = function* () {
+      for (const entry of this.entries()) {
+        enumerated++;
+        yield entry;
+      }
+    };
+    expect(index.hasModifiedDescendant(directory)).toBeTrue();
+    closeFirst();
+    expect(index.hasModifiedDescendant(directory)).toBeTrue();
+    closeSecond();
+    expect(index.hasModifiedDescendant(directory)).toBeFalse();
+    expect(enumerated).toBe(0);
+    index.dispose();
+    expect(index.modifiedDescendants.size).toBe(0);
+  });
+
+  it("does not revive a pending save when a clean buffer moves away and back", async () => {
+    const refresh = Promise.withResolvers();
+    repository.refreshStatusSnapshot = () => refresh.promise;
+    const entry = file();
+    const otherPath = path.join(root, "other.txt");
+    fs.writeFileSync(otherPath, "changedoriginal\n");
+    buffer.insert([0, 0], "changed");
+    await buffer.save();
+    expect(entry.status).toBe("modified");
+    buffer.setPath(otherPath);
+    buffer.setPath(filePath);
+    expect(entry.status).toBeNull();
+    refresh.resolve();
+    await flushMicrotasks();
+    expect(entry.status).toBeNull();
+  });
+
+  it("uses the current spelling for repository lookup after a case-only rename", () => {
+    file();
+    buffer.insert([0, 0], "changed");
+    const renamed = path.join(root, "Example.txt");
+    buffer.setPath(renamed);
+    lumine.repositories.getForPath.calls.reset();
+    expect(observer.hasModifiedDescendant(root, repository)).toBeTrue();
+    expect(lumine.repositories.getForPath).toHaveBeenCalledWith(renamed);
+  });
+
   it("clears the overlay when the buffer is destroyed", async () => {
     const entry = file();
     const parent = directory();
