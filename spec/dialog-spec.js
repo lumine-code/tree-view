@@ -186,6 +186,55 @@ describe("TreeView dialogs", () => {
       });
     }
 
+    it("cancels a move when the destination parent is replaced before references commit", async () => {
+      const source = fixture("source.txt", "original");
+      const parent = path.join(projectPath, "destination");
+      fs.mkdirSync(parent);
+      const preparation = await referenceStage();
+      const dialog = track(
+        new MoveDialog(source, {
+          willMove: async () => {
+            fs.renameSync(parent, path.join(projectPath, "retired"));
+            fs.mkdirSync(parent);
+            return preparation;
+          },
+        }),
+      );
+      dialog.attach();
+      dialog.miniEditor.setText(path.join("destination", "moved.txt"));
+
+      await dialog.confirm({ updateReferences: true });
+
+      expect(preparation.commit).not.toHaveBeenCalled();
+      expect(preparation.dispose).toHaveBeenCalledTimes(1);
+      expect(fs.readFileSync(source, "utf8")).toBe("original");
+      expect(fs.readdirSync(parent)).toEqual([]);
+    });
+
+    it("invalidates an awaiting commit after the project changes away and back", async () => {
+      const source = fixture("source.txt", "original");
+      const preparation = await referenceStage();
+      const gate = deferred();
+      preparation.commit.and.callFake(async ({ isCurrent }) => {
+        await gate.promise;
+        if (!isCurrent()) return false;
+        preparation.editor.setText("stale");
+        return true;
+      });
+      const dialog = track(new CopyDialog(source, { willCopy: () => preparation }));
+      dialog.attach();
+      dialog.miniEditor.setText("copy.txt");
+      const done = dialog.confirm();
+      await conditionPromise(() => preparation.commit.calls.count() === 1);
+      lumine.project.setPaths([]);
+      lumine.project.setPaths([projectPath]);
+      gate.resolve();
+      await done;
+      expect(preparation.editor.getText()).toBe("original reference");
+      expect(preparation.dispose).toHaveBeenCalledTimes(1);
+      expect(fs.existsSync(path.join(projectPath, "copy.txt"))).toBe(false);
+    });
+
     it("keeps the path guard live during an asynchronous commit", async () => {
       const source = fixture("source.py", "content");
       const destination = path.join(projectPath, "source.ipy");
