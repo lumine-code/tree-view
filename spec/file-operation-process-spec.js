@@ -90,12 +90,14 @@ describe("TreeView file operation process", () => {
     operations = new FileOperationProcess();
 
     const firstCopy = operations.run("copy", sourcePath, firstCopyPath);
-    const queuedCopy = operations.run("copy", sourcePath, queuedCopyPath);
+    const onWillRun = jasmine.createSpy("queued job");
+    const queuedCopy = operations.run("copy", sourcePath, queuedCopyPath, { onWillRun });
     expect(operations.pauseQueue()).toBe(true);
     expect(operations.cancel(queuedCopy.operationId)).toBe(true);
     expect(operations.isQueuePaused()).toBe(false);
 
     expect(await queuedCopy).toEqual({ cancelled: true, creates: [] });
+    expect(onWillRun).not.toHaveBeenCalled();
     expect(await firstCopy).toEqual({
       copied: true,
       creates: [{ path: firstCopyPath, isDirectory: false }],
@@ -111,7 +113,8 @@ describe("TreeView file operation process", () => {
     operations = new FileOperationProcess();
 
     const firstCopy = operations.run("copy", sourcePath, firstCopyPath);
-    const secondCopy = operations.run("copy", sourcePath, secondCopyPath);
+    const onWillRun = jasmine.createSpy("paused job");
+    const secondCopy = operations.run("copy", sourcePath, secondCopyPath, { onWillRun });
     expect(operations.getQueueProgress()).toEqual({ completed: 0, total: 2 });
     expect(operations.pauseQueue()).toBe(true);
     expect(operations.isQueuePaused()).toBe(true);
@@ -123,8 +126,10 @@ describe("TreeView file operation process", () => {
     expect(operations.getOperations().map(({ state }) => state)).toEqual(["queued"]);
     expect(operations.getQueueProgress()).toEqual({ completed: 1, total: 2 });
     expect(fs.existsSync(secondCopyPath)).toBe(false);
+    expect(onWillRun).not.toHaveBeenCalled();
 
     expect(operations.resumeQueue()).toBe(true);
+    expect(onWillRun).toHaveBeenCalledTimes(1);
     expect(operations.isQueuePaused()).toBe(false);
     expect(await secondCopy).toEqual({
       copied: true,
