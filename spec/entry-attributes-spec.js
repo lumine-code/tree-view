@@ -33,11 +33,11 @@ describe("tree-view entry attributes", () => {
     };
   }
 
-  function mount(kind, entryItem, { depth = 0, ...options } = {}) {
+  function mount(kind, entryItem, { depth = 0, sticky = false, ...options } = {}) {
     const entry = new TreeEntry(treeView, { item: entryItem, kind, ...options });
     entry.depth = depth;
     entry.height = 24;
-    const view = new TreeRowView(treeView, kind);
+    const view = new TreeRowView(treeView, kind, { sticky });
     views.push(view);
     view.bind(entry);
     return view;
@@ -114,6 +114,34 @@ describe("tree-view entry attributes", () => {
         expect(observer.takeRecords()).toEqual([]);
       } finally {
         observer.disconnect();
+      }
+    });
+
+    it("writes only the changed attributes on a staged directory and its pinned copy", () => {
+      const model = item("src", "/root/src", { status: "modified", staged: true });
+      const view = mount("directory", model, { depth: 2 });
+      const sticky = new TreeRowView(treeView, "directory", { sticky: true });
+      views.push(sticky);
+      sticky.bind(view.entry);
+      const observer = new MutationObserver(() => {});
+      for (const row of [view, sticky])
+        observer.observe(row.element, { attributes: true, childList: true, subtree: true });
+      const changes = () => observer.takeRecords().map((record) => record.attributeName);
+      try {
+        treeView.selectedEntries.add(view.entry);
+        view.entry.syncViews();
+        expect(changes()).toEqual(["class", "aria-selected", "class", "aria-selected"]);
+        model.staged = false;
+        view.entry.syncViews();
+        expect(changes()).toEqual(["class", "class"]);
+        for (const row of [view, sticky]) {
+          expect(row.element).toHaveClass("status-modified");
+          expect(row.element).not.toHaveClass("status-staged");
+          expect(row.element.getAttribute("aria-selected")).toBe("true");
+        }
+      } finally {
+        observer.disconnect();
+        treeView.selectedEntries.delete(view.entry);
       }
     });
 

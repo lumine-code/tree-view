@@ -1,6 +1,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { ipcRenderer } = require("electron");
 const TreeView = require("../lib/tree-view");
 
 describe("Tree View scrollbar with sticky directory headers", () => {
@@ -48,6 +49,128 @@ describe("Tree View scrollbar with sticky directory headers", () => {
   async function settle() {
     let frames = 0;
     await waitForFrames(() => ++frames === 3);
+  }
+
+  it("scrolls within a branch without changing the mounted rows or sticky styles", async () => {
+    treeView.setStickyHeaderMode("directories");
+    const port = treeView.scroller;
+    port.scrollTop = 300;
+    await settle();
+    const headers = Array.from(treeView.stickyHeaderList.children);
+    expect(headers.length).toBe(3);
+    const observer = new MutationObserver(() => {});
+    for (const element of [treeView.list, treeView.stickyHeaderLayer])
+      observer.observe(element, { childList: true, attributes: true, subtree: true });
+    const depth = spyOn(headers[1].style, "setProperty").and.callThrough();
+    const icons = spyOn(lumine.icons, "applyTo").and.callThrough();
+    try {
+      for (let i = 1; i <= 100; i++) {
+        port.scrollTop = 300 + i;
+        port.dispatchEvent(new Event("scroll"));
+      }
+      expect(treeView.scrollPosition.top).toBe(400);
+      expect(observer.takeRecords()).toEqual([]);
+      expect(depth).not.toHaveBeenCalled();
+      expect(icons).not.toHaveBeenCalled();
+      expect(Array.from(treeView.stickyHeaderList.children)).toEqual(headers);
+    } finally {
+      observer.disconnect();
+    }
+  });
+
+  it("publishes a collapsed branch once and keeps status updates local to its row views", async () => {
+    treeView.setStickyHeaderMode("directories");
+    treeView.setScrollTop(300);
+    await settle();
+    const nested = treeView.visibleRows[2];
+    const ordinary = treeView.elementForTreeEntry(nested);
+    const sticky = treeView.stickyHeaderList.lastElementChild;
+    expect(sticky.treeEntry).toBe(nested);
+    const snapshot = spyOn(treeView, "updateSelectionSnapshot").and.callThrough();
+    const paint = spyOn(treeView, "updateStickyHeaderOverlay").and.callThrough();
+    spyOn(nested.directory, "readStatus").and.returnValue({ status: "modified", staged: true });
+    nested.directory.updateStatus(null);
+    expect(ordinary).toHaveClass("status-staged");
+    expect(sticky).toHaveClass("status-staged");
+    expect(snapshot).not.toHaveBeenCalled();
+    expect(treeView.stickyHeaderUpdateFrame.pending).toBeFalse();
+    expect(nested.children.length).toBe(100);
+    nested.collapse();
+    expect(snapshot).toHaveBeenCalledTimes(1);
+    expect(paint).toHaveBeenCalledTimes(1);
+    expect(treeView.rowViews.size).toBe(3);
+    expect(treeView.stickyHeaderLayer.hidden).toBeTrue();
+  });
+
+  for (const sticky of [false, true]) {
+    it(`keeps the original highlight when scrolling a ${sticky ? "pinned" : "regular"} row under the pointer`, async () => {
+      jasmine.useRealClock();
+      const send = (input) => ipcRenderer.invoke("lumine:window", "sendInputEvent", input);
+      const highlight = "rgb(31, 98, 167)";
+      treeView.element.style.setProperty("--background-color-highlight", highlight);
+      treeView.setStickyHeaderMode("directories");
+      await settle();
+      const selected = treeView.getSelectionSnapshot();
+      const from = treeView.elementForTreeEntry(treeView.visibleRows[sticky ? 1 : 6]);
+      const bounds = from.getBoundingClientRect();
+      const x = Math.round(bounds.left + 115);
+      const y = Math.round(bounds.top + bounds.height / 2);
+      const background = (row) =>
+        getComputedStyle(row, row.matches(".tree-view-row") ? "::before" : null).backgroundColor;
+      try {
+        await send({ type: "mouseMove", x, y });
+        await waitForFrames(() => from.matches(":hover"), {
+          frames: 60,
+          description: "initial row hover",
+        });
+        expect(background(from)).toBe(highlight);
+        let finished = false;
+        treeView.scroller.addEventListener(
+          "scrollend",
+          () => {
+            finished = true;
+          },
+          { once: true },
+        );
+        await send({ type: "mouseWheel", x, y, deltaX: 0, deltaY: -30, canScroll: true });
+        await waitForFrames(() => finished && treeView.scroller.scrollTop > bounds.height / 2, {
+          frames: 90,
+          description: "the wheel gesture to settle",
+        });
+        const row = document
+          .elementFromPoint(x, y)
+          .closest(".tree-view-row, .tree-view-sticky-header-row");
+        expect(row.matches(".tree-view-sticky-header-row")).toBe(sticky);
+        expect(row).not.toBe(from);
+        expect(treeView.viewport.hasAttribute("data-scroll-hover-muted")).toBeTrue();
+        expect(from.hasAttribute("data-scroll-hover")).toBeTrue();
+        expect(background(from)).toBe(highlight);
+        expect(background(row)).not.toBe(highlight);
+        row.setAttribute("data-context-menu-hover", "");
+        expect(background(row)).toBe(highlight);
+        row.removeAttribute("data-context-menu-hover");
+        expect(background(row)).not.toBe(highlight);
+        await send({ type: "mouseMove", x: x + 1, y });
+        await waitForFrames(() => !treeView.viewport.hasAttribute("data-scroll-hover-muted"), {
+          frames: 60,
+          description: "pointer motion to release hover",
+        });
+        expect(background(from)).not.toBe(highlight);
+        expect(background(row)).toBe(highlight);
+        // The held path may now start on a pinned copy outside the scroller.
+        // A subsequent scroll must preserve that exact row as well.
+        treeView.scroller.scrollTop += 5;
+        await waitForFrames(() => row.hasAttribute("data-scroll-hover"), {
+          frames: 60,
+          description: "the new row to retain hover",
+        });
+        expect(background(row)).toBe(highlight);
+        expect(from.hasAttribute("data-scroll-hover")).toBeFalse();
+        expect(treeView.getSelectionSnapshot()).toBe(selected);
+      } finally {
+        await send({ type: "mouseMove", x: 5, y: 5 });
+      }
+    });
   }
 
   function pointer(target, type, x, y) {

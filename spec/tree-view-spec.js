@@ -1405,6 +1405,26 @@ describe("TreeView construction", () => {
     ).toBe(1);
   });
 
+  it("refreshes all registered sections before rebuilding the rows once", () => {
+    treeView = new TreeView({});
+    const sections = ["Recent", "Favourites"].map((name) =>
+      treeView.addSpecialRoot({
+        name,
+        className: name.toLowerCase(),
+        getEntries: () => [__filename],
+      }),
+    );
+    const updates = sections.map((section) => spyOn(section, "refreshEntries").and.callThrough());
+    const render = spyOn(treeView, "rebuildVisibleRows").and.callThrough();
+    treeView.refreshSpecialRoots();
+    for (const update of updates) expect(update).toHaveBeenCalledTimes(1);
+    expect(render).toHaveBeenCalledTimes(1);
+    for (const section of sections) {
+      const entry = section.entries[0];
+      expect(treeView.elementForTreeEntry(entry).parentElement).toBe(section.element);
+    }
+  });
+
   describe("when a root section stops showing its entries", () => {
     function sectionWithSelectedEntry() {
       treeView = new TreeView({});
