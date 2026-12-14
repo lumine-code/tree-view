@@ -195,6 +195,20 @@ describe("Tree View scrollbar with sticky directory headers", () => {
     });
   }
 
+  it("retains hover when scrolling retargets the pointer before scroll dispatch", () => {
+    const from = treeView.elementForTreeEntry(treeView.visibleRows[6]);
+    const row = treeView.elementForTreeEntry(treeView.visibleRows[7]);
+    pointer(from, "pointerover", 120, 110);
+    treeView.scroller.scrollTop = 30;
+    pointer(row, "pointerover", 120, 110);
+    expect(from.hasAttribute("data-tree-hover")).toBeTrue();
+    expect(row.hasAttribute("data-tree-hover")).toBeFalse();
+
+    pointer(row, "pointermove", 121, 110);
+    expect(from.hasAttribute("data-tree-hover")).toBeFalse();
+    expect(row.hasAttribute("data-tree-hover")).toBeTrue();
+  });
+
   it("releases a hovered header or file as soon as its row is unmounted", async () => {
     treeView.setStickyHeaderMode("directories");
     treeView.setScrollTop(300);
