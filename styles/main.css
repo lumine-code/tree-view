@@ -489,14 +489,7 @@
     color: var(--text-color-selected);
   }
 
-  /* A row is a single `li` with no descendant rows, so hovering it is hovering
-     that row — a directory does not need to ask whether the pointer is over its
-     header to tell itself apart from its children any more. */
-  .entry:not(.selected):is(
-      :hover:where(:not([data-scroll-hover-muted] *)),
-      [data-scroll-hover],
-      [data-context-menu-hover]
-    )::before {
+  .entry:not(.selected):is([data-tree-hover], [data-context-menu-hover])::before {
     background: var(--background-color-highlight);
   }
 
@@ -581,11 +574,7 @@
     }
 
     &:not(.selected)
-      > .tree-view-sticky-header-row:is(
-        :hover:where(:not([data-scroll-hover-muted] *)),
-        [data-scroll-hover],
-        [data-context-menu-hover]
-      ) {
+      > .tree-view-sticky-header-row:is([data-tree-hover], [data-context-menu-hover]) {
       background: var(--background-color-highlight);
     }
 

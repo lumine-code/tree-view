@@ -117,6 +117,21 @@ describe("Tree View scrollbar with sticky directory headers", () => {
       const y = Math.round(bounds.top + bounds.height / 2);
       const background = (row) =>
         getComputedStyle(row, row.matches(".tree-view-row") ? "::before" : null).backgroundColor;
+      // Changing hover markers on a list ancestor invalidates styles for
+      // every mounted file. Watch the writes even when a move undoes them.
+      const mutations = [];
+      const observer = new MutationObserver((records) => mutations.push(...records));
+      for (const element of [
+        treeView.viewport,
+        treeView.scroller,
+        treeView.list,
+        treeView.stickyHeaderLayer,
+        treeView.stickyHeaderList,
+      ]) {
+        observer.observe(element, {
+          attributeFilter: ["data-scroll-hover-muted", "data-scroll-hover", "data-tree-hover"],
+        });
+      }
       try {
         await send({ type: "mouseMove", x, y });
         await waitForFrames(() => from.matches(":hover"), {
@@ -142,8 +157,7 @@ describe("Tree View scrollbar with sticky directory headers", () => {
           .closest(".tree-view-row, .tree-view-sticky-header-row");
         expect(row.matches(".tree-view-sticky-header-row")).toBe(sticky);
         expect(row).not.toBe(from);
-        expect(treeView.viewport.hasAttribute("data-scroll-hover-muted")).toBeTrue();
-        expect(from.hasAttribute("data-scroll-hover")).toBeTrue();
+        expect(from.hasAttribute("data-tree-hover")).toBeTrue();
         expect(background(from)).toBe(highlight);
         expect(background(row)).not.toBe(highlight);
         row.setAttribute("data-context-menu-hover", "");
@@ -151,7 +165,7 @@ describe("Tree View scrollbar with sticky directory headers", () => {
         row.removeAttribute("data-context-menu-hover");
         expect(background(row)).not.toBe(highlight);
         await send({ type: "mouseMove", x: x + 1, y });
-        await waitForFrames(() => !treeView.viewport.hasAttribute("data-scroll-hover-muted"), {
+        await waitForFrames(() => background(row) === highlight, {
           frames: 60,
           description: "pointer motion to release hover",
         });
@@ -160,18 +174,50 @@ describe("Tree View scrollbar with sticky directory headers", () => {
         // The held path may now start on a pinned copy outside the scroller.
         // A subsequent scroll must preserve that exact row as well.
         treeView.scroller.scrollTop += 5;
-        await waitForFrames(() => row.hasAttribute("data-scroll-hover"), {
+        await waitForFrames(() => treeView.scrollPosition.top === treeView.scroller.scrollTop, {
           frames: 60,
-          description: "the new row to retain hover",
+          description: "the next scroll after moving the pointer",
         });
+        expect(row.hasAttribute("data-tree-hover")).toBeTrue();
         expect(background(row)).toBe(highlight);
-        expect(from.hasAttribute("data-scroll-hover")).toBeFalse();
+        expect(from.hasAttribute("data-tree-hover")).toBeFalse();
         expect(treeView.getSelectionSnapshot()).toBe(selected);
+        mutations.push(...observer.takeRecords());
+        expect(mutations.map((record) => record.attributeName)).toEqual([]);
       } finally {
+        observer.disconnect();
         await send({ type: "mouseMove", x: 5, y: 5 });
       }
+      await waitForFrames(() => !treeView.viewport.querySelector("[data-tree-hover]"), {
+        frames: 60,
+        description: "pointer leaving the tree to clear row hover",
+      });
     });
   }
+
+  it("releases a hovered header or file as soon as its row is unmounted", async () => {
+    treeView.setStickyHeaderMode("directories");
+    treeView.setScrollTop(300);
+    await settle();
+    const header = treeView.stickyHeaderList.lastElementChild.header;
+    pointer(header, "pointermove", 120, 110);
+    expect(header.hasAttribute("data-tree-hover")).toBeTrue();
+    treeView.setScrollTop(0);
+    await settle();
+    expect(header.isConnected).toBeFalse();
+    expect(header.hasAttribute("data-tree-hover")).toBeFalse();
+    expect(treeView.hoveredRow).toBeNull();
+
+    const row = treeView.elementForTreeEntry(treeView.visibleRows[3]);
+    pointer(row, "pointerover", 120, 110);
+    expect(row.hasAttribute("data-tree-hover")).toBeFalse();
+    pointer(row.fileName, "pointermove", 121, 110);
+    expect(row.hasAttribute("data-tree-hover")).toBeTrue();
+    treeView.visibleRows[2].collapse();
+    expect(row.isConnected).toBeFalse();
+    expect(row.hasAttribute("data-tree-hover")).toBeFalse();
+    expect(treeView.hoveredRow).toBeNull();
+  });
 
   function pointer(target, type, x, y) {
     target.dispatchEvent(
