@@ -481,25 +481,25 @@
     border-top-right-radius: 0;
   }
 
-  .entry.selected::before {
+  .entry:is(.selected, .drag-over)::before {
     background: var(--background-color-selected);
   }
 
-  .entry.selected {
+  .entry:is(.selected, .drag-over) {
     color: var(--text-color-selected);
   }
 
-  .entry:not(.selected):is([data-tree-hover], [data-context-menu-hover])::before {
+  .entry:not(.selected, .drag-over):is([data-tree-hover], [data-context-menu-hover])::before {
     background: var(--background-color-highlight);
   }
 
   &:focus {
-    .entry.selected .name,
-    .tree-view-sticky-header.selected .name {
+    .entry:is(.selected, .drag-over) .name,
+    .tree-view-sticky-header:is(.selected, .drag-over) .name {
       color: var(--tree-view-selection-foreground-color);
     }
 
-    .entry.selected::before {
+    .entry:is(.selected, .drag-over)::before {
       background: var(--tree-view-selection-background-color);
     }
   }
@@ -573,12 +573,12 @@
       overflow: hidden;
     }
 
-    &:not(.selected)
+    &:not(.selected, .drag-over)
       > .tree-view-sticky-header-row:is([data-tree-hover], [data-context-menu-hover]) {
       background: var(--background-color-highlight);
     }
 
-    &.selected > .tree-view-sticky-header-row {
+    &:is(.selected, .drag-over) > .tree-view-sticky-header-row {
       color: var(--text-color-selected);
       background: var(--background-color-selected);
     }
@@ -597,7 +597,7 @@
     }
   }
 
-  &:focus .tree-view-sticky-header.selected > .tree-view-sticky-header-row {
+  &:focus .tree-view-sticky-header:is(.selected, .drag-over) > .tree-view-sticky-header-row {
     color: var(--tree-view-selection-foreground-color);
     background: var(--tree-view-selection-background-color);
   }

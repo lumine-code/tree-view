@@ -848,6 +848,7 @@ describe("TreeView native copy-drag modifiers", () => {
         const entryElement = document.createElement("li");
         entryElement.className = "entry directory";
         const treeView = {
+          setDropTargetRow: TreeView.prototype.setDropTargetRow,
           rootDragAndDrop: { isDragging: () => false },
           isLumineTreeViewEvent: () => true,
           treeEntryForElement: () => ({ getPath: () => destination }),
@@ -914,6 +915,7 @@ describe("TreeView workspace file drags", () => {
     const selectedEntries = new Set(entries);
     const treeView = {
       dragImageFrame: new AnimationFrame(),
+      setDropTargetRow: TreeView.prototype.setDropTargetRow,
       rootDragAndDrop: { canDragStart: () => false },
       treeEntryForElement: () => entries[0],
       getSelectedEntries: () => entries,
