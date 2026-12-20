@@ -51,6 +51,47 @@ describe("Tree View scrollbar with sticky directory headers", () => {
     await waitForFrames(() => ++frames === 3);
   }
 
+  it("scrolls the tree from its focus owner without moving the selected entry", () => {
+    lumine.config.set("editor.smoothScrolling", false);
+    treeView.selectEntry(treeView.roots[0]);
+    treeView.focus();
+    const port = treeView.scroller;
+    port.scrollTop = 0;
+    const height = treeView.getContentViewportHeight();
+    expect(height).toBeGreaterThan(0);
+    for (const type of ["keydown", "keyup"])
+      treeView.element.dispatchEvent(
+        new KeyboardEvent(type, {
+          key: "PageDown",
+          code: "PageDown",
+          altKey: true,
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    expect(port.scrollTop).toBeNear(height / 16);
+    expect(treeView.selectedEntry()).toBe(treeView.roots[0]);
+  });
+
+  it("stops a pending scroll step when the next selected entry is already visible", async () => {
+    lumine.config.set("editor.smoothScrolling", true);
+    const media = window.matchMedia.bind(window);
+    spyOn(window, "matchMedia").and.callFake((query) =>
+      query === "(prefers-reduced-motion: reduce)" ? { matches: false } : media(query),
+    );
+    treeView.selectEntry(treeView.roots[0]);
+    treeView.focus();
+    await lumine.commands.dispatch(treeView.element, "core:scroll-down");
+    const finished = treeView.scrollNavigation.finished;
+    expect(treeView.scrollNavigation.active).toBeTrue();
+    await lumine.commands.dispatch(treeView.element, "core:move-down");
+    expect(treeView.scrollNavigation.active).toBeFalse();
+    await finished;
+    expect(treeView.selectedEntry()).toBe(treeView.visibleRows[1]);
+    expect(treeView.scroller.scrollTop).toBe(0);
+  });
+
   it("scrolls within a branch without changing the mounted rows or sticky styles", async () => {
     treeView.setStickyHeaderMode("directories");
     const port = treeView.scroller;
