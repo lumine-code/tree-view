@@ -252,6 +252,38 @@
     position: relative;
   }
 
+  .tree-view-root.windowed .tree-view-row {
+    display: block;
+    contain: layout paint style;
+    position: absolute;
+    left: 0;
+    width: 100%;
+  }
+
+  .tree-view-widths {
+    visibility: hidden;
+    pointer-events: none;
+    height: 0;
+    overflow: hidden;
+    white-space: pre;
+    width: max-content;
+
+    > div {
+      padding-left: calc(
+        var(--tree-view-disclosure-gutter) + 2 * var(--ui-icon-spacing) + var(--ui-icon-size) +
+          var(--tree-view-depth) * var(--tree-view-indent-size)
+      );
+      padding-right: var(--ui-spacing);
+    }
+
+    .tree-view-root-width {
+      font-size: var(--tree-view-root-name-font-size);
+      font-weight: var(--tree-view-root-name-font-weight);
+      letter-spacing: var(--tree-view-root-name-letter-spacing);
+      text-transform: var(--tree-view-root-name-text-transform);
+    }
+  }
+
   .tree-view-row {
     --tree-view-indent: calc(
       var(--tree-view-disclosure-gutter) + var(--ui-icon-spacing) + var(--tree-view-depth) *

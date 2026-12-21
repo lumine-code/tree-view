@@ -3,6 +3,7 @@ const os = require("os");
 const path = require("path");
 const { ipcRenderer } = require("electron");
 const TreeView = require("../lib/tree-view");
+const TreeEntry = require("../lib/tree-entry");
 
 describe("Tree View scrollbar with sticky directory headers", () => {
   let originalPaths, projectPath, fixture, treeView, stylesheet;
@@ -90,6 +91,121 @@ describe("Tree View scrollbar with sticky directory headers", () => {
     await finished;
     expect(treeView.selectedEntry()).toBe(treeView.visibleRows[1]);
     expect(treeView.scroller.scrollTop).toBe(0);
+  });
+
+  describe("large expanded trees", () => {
+    let nested, extra;
+    beforeEach(async () => {
+      nested = treeView.visibleRows[2];
+      extra = Array.from({ length: 1600 }, (_, i) => {
+        const name = "photo-" + String(i).padStart(4, "0") + ".JPG";
+        const item = { name, path: path.join(nested.getPath(), name), symlink: false };
+        return treeView.registerTreeEntry(
+          new TreeEntry(treeView, { item, kind: "file", parent: nested }),
+        );
+      });
+      nested.children.push(...extra);
+      treeView.setStickyHeaderMode("directories");
+      treeView.rebuildVisibleRows();
+      await settle();
+    });
+
+    function checkCoverage() {
+      const { scroller, visibleRows, rowViews } = treeView;
+      const first = treeView.indexAtOffset(scroller.scrollTop);
+      const last = treeView.indexAtOffset(scroller.scrollTop + scroller.clientHeight);
+      expect(rowViews.size).toBeLessThan(80);
+      const origin = scroller.getBoundingClientRect().top - scroller.scrollTop;
+      for (let i = first; i <= last; i++) {
+        const entry = visibleRows[i];
+        const row = treeView.elementForTreeEntry(entry);
+        expect(row?.treeEntry).toBe(entry);
+        expect(row.getBoundingClientRect().top).toBeNear(origin + entry.top);
+      }
+    }
+
+    it("covers jumps and reversals before paint, including a wheel over sticky headers", async () => {
+      lumine.config.set("editor.smoothScrolling", false);
+      lumine.config.set("editor.wheelScrollMultiplier", 1);
+      checkCoverage();
+      for (const deltaY of [530, 12200, 16800, -21200, 32000, -50000]) {
+        const target = treeView.stickyHeaderList.lastElementChild ?? treeView.scroller;
+        const event = new WheelEvent("wheel", { deltaY, cancelable: true, bubbles: true });
+        target.dispatchEvent(event);
+        expect(event.defaultPrevented).toBeTrue();
+        await treeView.scrollNavigation.finished;
+        checkCoverage();
+        expect(treeView.scrollPosition.top).toBe(treeView.scroller.scrollTop);
+      }
+      expect(treeView.scroller.scrollTop).toBe(0);
+    });
+
+    it("keeps live interaction targets while unrelated rows leave the DOM", () => {
+      const entries = treeView.visibleRows.slice(4, 8);
+      const [hover, menu, drag, ordinary] = entries.map((e) => treeView.elementForTreeEntry(e));
+      treeView.setHoveredRow(hover);
+      menu.setAttribute("data-context-menu-hover", "");
+      treeView.dragSource = drag.treeEntry;
+      treeView.setScrollTop(16000);
+      checkCoverage();
+      expect(ordinary.isConnected).toBeFalse();
+      expect(hover.hasAttribute("data-tree-hover")).toBeTrue();
+      for (const row of [hover, menu, drag]) expect(row.isConnected).toBeTrue();
+      treeView.setScrollTop(0);
+      expect(treeView.elementForTreeEntry(entries[0])).toBe(hover);
+      menu.removeAttribute("data-context-menu-hover");
+      treeView.element.dispatchEvent(new Event("dragend"));
+      treeView.setHoveredRow(null);
+      treeView.setScrollTop(16000);
+      for (const row of [hover, menu, drag]) expect(row.isConnected).toBeFalse();
+    });
+
+    it("keeps the selection and anchor across reordering and reveals an offscreen keyboard target", () => {
+      const target = extra[1000];
+      expect(treeView.elementForTreeEntry(target)).toBeNull();
+      treeView.selectEntry(target);
+      treeView.scrollToEntry(target);
+      checkCoverage();
+      expect(treeView.elementForTreeEntry(target).getAttribute("aria-selected")).toBe("true");
+      expect(treeView.elementForTreeEntry(target).getAttribute("aria-posinset")).toBe("1001");
+      expect(treeView.elementForTreeEntry(target).getAttribute("aria-setsize")).toBe("1700");
+      const offset = target.top - treeView.scrollPosition.top;
+      nested.children.splice(nested.children.indexOf(extra[0]), 1);
+      treeView.rebuildVisibleRows();
+      expect(target.top - treeView.scrollPosition.top).toBeNear(offset);
+      treeView.selectRange(extra[50], target);
+      expect(treeView.getSelectedEntries().length).toBe(951);
+      expect(treeView.keyboardEntry()).toBe(target);
+      treeView.scrollToEntry(extra[50]);
+      expect(treeView.elementForTreeEntry(extra[50])).toHaveClass("selected");
+      treeView.scrollToBottom();
+      checkCoverage();
+      expect(treeView.selectedEntry()).toBe(treeView.visibleRows.at(-1));
+    });
+
+    it("uses the width of an offscreen row, shrinks after removal and returns to normal flow", async () => {
+      const wide = extra[800];
+      wide.name = "W".repeat(150) + ".jpg";
+      treeView.rebuildVisibleRows();
+      await settle();
+      expect(treeView.elementForTreeEntry(wide)).toBeNull();
+      const width = treeView.scroller.scrollWidth;
+      expect(width).toBeGreaterThan(700);
+      treeView.scrollToEntry(wide);
+      checkCoverage();
+      expect(treeView.scroller.scrollWidth).toBe(width);
+      const row = treeView.elementForTreeEntry(wide);
+      expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
+      nested.children.splice(nested.children.indexOf(wide), 1);
+      treeView.rebuildVisibleRows();
+      expect(treeView.scroller.scrollWidth).toBeLessThan(width);
+      nested.children.length = 100;
+      treeView.rebuildVisibleRows();
+      expect(treeView.list.style.height).toBe("");
+      expect(treeView.list.querySelector(".tree-view-widths")).toBeNull();
+      expect(treeView.rowViews.size).toBe(treeView.visibleRows.length);
+      for (const view of treeView.rowViews.values()) expect(view.element.style.top).toBe("");
+    });
   });
 
   it("scrolls within a branch without changing the mounted rows or sticky styles", async () => {
