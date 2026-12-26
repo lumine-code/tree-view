@@ -1,6 +1,5 @@
 const { describe, it, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const path = require("node:path");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -19,12 +18,7 @@ describe("Tree scrollbar navigation activity", () => {
       lumine.commands.dispatch(tree.element, "core:move-up");
       assert.equal(tree.selectedEntry(), tree.roots[0]);
       assert.equal(tree.scroller.scrollTop, before);
-      assert.ok(
-        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-          reveal.mock.calls,
-          [tree.scroller],
-        ),
-      );
+      globalThis.assertCalledWith(reveal, tree.scroller);
       reveal.mock.resetCalls();
       tree.element.dispatchEvent(new KeyboardEvent("keydown", { key: "q", bubbles: true }));
       lumine.commands.dispatch(tree.element, "unrelated:unhandled");
@@ -75,18 +69,12 @@ describe("Tree explicit navigation activity", () => {
 
     await lumine.commands.dispatch(tree.element, "tree-view:open-selected-entry");
     assert.equal(root.isExpanded, true);
-    assert.deepEqual(
-      reveal.mock.calls.map((call) => call.arguments),
-      [[tree.scroller]],
-    );
+    assert.deepEqual(globalThis.callArgs(reveal), [[tree.scroller]]);
     assert.equal(tree.scroller.scrollTop, before);
     reveal.mock.resetCalls();
     await lumine.commands.dispatch(tree.element, "tree-view:open-selected-entry");
     assert.equal(root.isExpanded, false);
-    assert.deepEqual(
-      reveal.mock.calls.map((call) => call.arguments),
-      [[tree.scroller]],
-    );
+    assert.deepEqual(globalThis.callArgs(reveal), [[tree.scroller]]);
   });
 
   it("keeps ordinary service reveals quiet and signals an already-visible explicit target", async (t) => {
@@ -100,10 +88,7 @@ describe("Tree explicit navigation activity", () => {
     await service.revealPath(filePath, { ...options, navigation: true });
     assert.deepEqual(tree.selectedPaths(), [filePath]);
     assert.equal(tree.scroller.scrollTop, before);
-    assert.deepEqual(
-      reveal.mock.calls.map((call) => call.arguments),
-      [[tree.scroller]],
-    );
+    assert.deepEqual(globalThis.callArgs(reveal), [[tree.scroller]]);
   });
 
   it("marks the explicit workspace reveal command without changing the default service intent", async (t) => {
@@ -112,9 +97,8 @@ describe("Tree explicit navigation activity", () => {
     t.mock.method(provider, "sourcePathForEvent", () => sourcePathForEventResult);
     const revealPath = t.mock.method(tree, "revealPath", async () => {});
     await lumine.commands.dispatch(lumine.workspace.getElement(), "tree-view:reveal-active-file");
-    assert.deepEqual(
-      revealPath.mock.calls.map((call) => call.arguments),
-      [[filePath, { show: true, navigation: true }]],
-    );
+    assert.deepEqual(globalThis.callArgs(revealPath), [
+      [filePath, { show: true, navigation: true }],
+    ]);
   });
 });

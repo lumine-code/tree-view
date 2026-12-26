@@ -1,6 +1,5 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const path = require("path");
 const os = require("os");
 const TreeView = require("../../lib/tree-view");
@@ -15,15 +14,11 @@ describe("TreeView clipboard data", () => {
     const handled = TreeView.prototype.performCopyOperation.call(treeView, "cut");
 
     assert.equal(handled, true);
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        lumine.clipboard.writeNativeData.mock.calls,
-        [
-          paths.join(os.EOL),
-          "application/lumine-tree-view",
-          { version: 1, operation: "cut", paths },
-        ],
-      ),
+    globalThis.assertCalledWith(
+      lumine.clipboard.writeNativeData,
+      paths.join(os.EOL),
+      "application/lumine-tree-view",
+      { version: 1, operation: "cut", paths },
     );
   });
 
@@ -42,11 +37,7 @@ describe("TreeView clipboard data", () => {
 
     const entry = await TreeView.prototype.readTreeClipboardData.call({});
 
-    assert.ok(
-      lumine.clipboard.readNativeData.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, ["application/lumine-tree-view"]),
-      ),
-    );
+    globalThis.assertCalledWith(lumine.clipboard.readNativeData, "application/lumine-tree-view");
     assert.deepEqual(entry, { version: 1, operation: "copy", paths });
   });
 
@@ -82,11 +73,7 @@ describe("TreeView clipboard data", () => {
     const handled = await TreeView.prototype.pasteEntries.call(treeView);
 
     assert.equal(handled, true);
-    assert.ok(
-      treeView.pastePaths.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [paths, "cut", targetPath]),
-      ),
-    );
+    globalThis.assertCalledWith(treeView.pastePaths, paths, "cut", targetPath);
     assert.equal(lumine.pasteProviders.handlePaste.mock.callCount(), 0);
   });
 
@@ -105,16 +92,9 @@ describe("TreeView clipboard data", () => {
 
     assert.equal(handled, true);
     assert.equal(treeView.pastePaths.mock.callCount(), 0);
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        lumine.pasteProviders.handlePaste.mock.calls,
-        [
-          {
-            target: { type: "directory", path: targetPath },
-          },
-        ],
-      ),
-    );
+    globalThis.assertCalledWith(lumine.pasteProviders.handlePaste, {
+      target: { type: "directory", path: targetPath },
+    });
   });
 
   it("plans every copied path before waiting for the batch", async (t) => {
@@ -149,17 +129,10 @@ describe("TreeView clipboard data", () => {
       treeView.planCopyEntry.mock.calls[0].arguments[2].reservedPaths,
       treeView.planCopyEntry.mock.calls[1].arguments[2].reservedPaths,
     );
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        treeView.copyPlans.mock.calls,
-        [
-          [
-            { initialPath: sourcePaths[0], newPath: targetPath },
-            { initialPath: sourcePaths[1], newPath: targetPath },
-          ],
-        ],
-      ),
-    );
+    globalThis.assertCalledWith(treeView.copyPlans, [
+      { initialPath: sourcePaths[0], newPath: targetPath },
+      { initialPath: sourcePaths[1], newPath: targetPath },
+    ]);
     resolveBatch([{ success: true }]);
     assert.equal(await pastePromise, true);
   });

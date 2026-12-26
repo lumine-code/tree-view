@@ -82,10 +82,7 @@ describe("TreeView Git decorations during a file move", () => {
   }
 
   async function finishRefresh(nextStatus) {
-    assert.deepEqual(
-      repository.refreshStatusSnapshot.mock.calls.map((call) => call.arguments),
-      [[{ debounce: true }]],
-    );
+    assert.deepEqual(globalThis.callArgs(repository.refreshStatusSnapshot), [[{ debounce: true }]]);
     if (nextStatus) status.set(destination, nextStatus);
     const changes = { files: [], directories: [], ignoredFiles: [], ignoredDirectories: [] };
     for (const [file, classification] of status) {
@@ -255,11 +252,7 @@ describe("TreeView Git decorations during a file move", () => {
     const error = new Error("Git unavailable");
     refresh.reject(error);
     await flushMicrotasks();
-    assert.ok(
-      repository.reportBackgroundSnapshotError.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [error]),
-      ),
-    );
+    globalThis.assertCalledWith(repository.reportBackgroundSnapshotError, error);
     expectRow(destination, null);
   });
 

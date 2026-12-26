@@ -71,10 +71,9 @@ describe("TreeView drop targets and selection", () => {
       false,
     );
     drag("drop", target);
-    assert.deepEqual(
-      tree.pastePaths.mock.calls.map((call) => call.arguments),
-      [[[entries[4].getPath()], "cut", entries[2].getPath()]],
-    );
+    assert.deepEqual(globalThis.callArgs(tree.pastePaths), [
+      [[entries[4].getPath()], "cut", entries[2].getPath()],
+    ]);
     assert.equal(render.mock.callCount(), 1);
     assert.equal(rows[0].isConnected, false);
     assert.equal(childRow.isConnected, false);
@@ -121,10 +120,7 @@ describe("TreeView drop targets and selection", () => {
     assert.notEqual(replacement, entries[0]);
     drag("dragstart", rows[4]);
     drag("drop", tree.elementForTreeEntry(replacement));
-    assert.deepEqual(
-      tree.pastePaths.mock.calls.map((call) => call.arguments),
-      [[[entries[4].getPath()], "cut", old]],
-    );
+    assert.deepEqual(globalThis.callArgs(tree.pastePaths), [[[entries[4].getPath()], "cut", old]]);
   });
 
   for (const index of [0, 4]) {
@@ -154,10 +150,9 @@ describe("TreeView drop targets and selection", () => {
           altKey: copy && process.platform === "darwin",
         }),
       );
-      assert.deepEqual(
-        tree.pastePaths.mock.calls.map((call) => call.arguments),
-        [[[entries[0].getPath()], copy ? "copy" : "cut", entries[3].getPath()]],
-      );
+      assert.deepEqual(globalThis.callArgs(tree.pastePaths), [
+        [[entries[0].getPath()], copy ? "copy" : "cut", entries[3].getPath()],
+      ]);
       assert.equal(entries[0].isExpanded, true);
     });
   }
@@ -197,10 +192,9 @@ describe("TreeView drop targets and selection", () => {
       assert.equal(rows[2].isConnected, true);
       drag("drop", rows[2]);
       await refreshed;
-      assert.deepEqual(
-        tree.pastePaths.mock.calls.map((call) => call.arguments),
-        [[[file], "cut", entries[2].getPath()]],
-      );
+      assert.deepEqual(globalThis.callArgs(tree.pastePaths), [
+        [[file], "cut", entries[2].getPath()],
+      ]);
       assert.notEqual(tree.roots[0], root);
       assert.deepEqual(tree.selectedPaths(), [file]);
     } finally {

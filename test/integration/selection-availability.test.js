@@ -14,7 +14,7 @@ describe("Passive tree selection availability", () => {
       throw new Error("availability must not ensure a tree");
     });
     const empty = service.getSelectionSnapshot();
-    assert.ok(empty.count === 0);
+    assert.equal(empty.count, 0);
     assert.equal(service.getSelectionSnapshot(), empty);
     assert.equal(ensure.mock.callCount(), 0);
     await main.deactivate();

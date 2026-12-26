@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const { Disposable } = require("lumine");
 const fs = require("fs");
 const os = require("os");
@@ -110,11 +109,7 @@ describe("TreeView Directory decorations and Git status", () => {
     directory = createDirectory(t, directoryPath, repository);
 
     assert.equal(directory.status, "modified");
-    assert.ok(
-      repository.getDirectoryStatusSummary.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [directoryPath]),
-      ),
-    );
+    globalThis.assertCalledWith(repository.getDirectoryStatusSummary, directoryPath);
   });
 
   it("gives conflicts priority over other states", (t) => {
@@ -140,11 +135,7 @@ describe("TreeView Directory decorations and Git status", () => {
     directory = createDirectory(t, directoryPath, repository, { isRoot: true });
 
     assert.equal(directory.status, null);
-    assert.ok(
-      repository.getDirectoryStatusSummary.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [directoryPath]),
-      ),
-    );
+    globalThis.assertCalledWith(repository.getDirectoryStatusSummary, directoryPath);
   });
 
   it("tracks core.ignoredNames separately from Git status", (t) => {
@@ -467,11 +458,7 @@ describe("TreeView Directory watch lifecycle", () => {
 
     const watching = directory.watch();
     await Promise.resolve();
-    assert.ok(
-      lumine.fileWatchClient.watchDirectory.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [directoryPath, undefined]),
-      ),
-    );
+    globalThis.assertCalledWith(lumine.fileWatchClient.watchDirectory, directoryPath, undefined);
 
     directory.destroy();
     directory = null;
@@ -513,9 +500,6 @@ describe("TreeView Directory watch lifecycle", () => {
 
     assert.ok(watcher.dispose.mock.callCount() > 0);
     assert.equal(directory.watchSubscription, null);
-    assert.deepEqual(
-      console.error.mock.calls.map((call) => call.arguments),
-      [[error]],
-    );
+    assert.deepEqual(globalThis.callArgs(console.error), [[error]]);
   });
 });

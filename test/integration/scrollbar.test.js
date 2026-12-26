@@ -92,7 +92,7 @@ describe("Tree View scrollbar with sticky directory headers", () => {
     assert.equal(treeView.scrollNavigation.active, false);
     await finished;
     assert.equal(treeView.selectedEntry(), treeView.visibleRows[1]);
-    assert.ok(treeView.scroller.scrollTop === 0);
+    assert.equal(treeView.scroller.scrollTop, 0);
   });
 
   describe("large expanded trees", () => {
@@ -139,7 +139,7 @@ describe("Tree View scrollbar with sticky directory headers", () => {
         checkCoverage();
         assert.equal(treeView.scrollPosition.top, treeView.scroller.scrollTop);
       }
-      assert.ok(treeView.scroller.scrollTop === 0);
+      assert.equal(treeView.scroller.scrollTop, 0);
     });
 
     it("mounts a retired row when scrolling through a frozen drag layout", () => {
@@ -519,7 +519,7 @@ describe("Tree View scrollbar with sticky directory headers", () => {
     );
     await settle();
 
-    assert.ok(treeView.scrollEndInset === 0);
+    assert.equal(treeView.scrollEndInset, 0);
     assert.ok(Math.abs(treeView.maxScrollTop() - (maximumWithRail - geometry.scrollEndInset)) <= 1);
     assert.ok(
       Math.abs(
@@ -566,8 +566,8 @@ describe("Tree View scrollbar with sticky directory headers", () => {
     await horizontalGeometry();
 
     assert.equal(treeView.selectedEntry(), last);
-    assert.ok(treeView.scrollPosition.top === 0);
-    assert.ok(treeView.scroller.scrollTop === 0);
+    assert.equal(treeView.scrollPosition.top, 0);
+    assert.equal(treeView.scroller.scrollTop, 0);
   });
 
   it("does not replay a reveal after the selection changes to an offscreen row", async () => {
@@ -629,9 +629,9 @@ describe("Tree View scrollbar with sticky directory headers", () => {
     await settle();
     expectWholeTrack(track, treeView.scroller.clientHeight);
     pointer(track, "pointermove", x, rect.top);
-    assert.ok(treeView.scroller.scrollTop === 0);
+    assert.equal(treeView.scroller.scrollTop, 0);
     await settle();
-    assert.ok(treeView.stickyHeaderList.children.length === 0);
+    assert.equal(treeView.stickyHeaderList.children.length, 0);
     expectWholeTrack(track, treeView.scroller.clientHeight);
     pointer(track, "pointerup", x, rect.top);
     await treeView.destroy();

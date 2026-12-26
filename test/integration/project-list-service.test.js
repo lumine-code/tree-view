@@ -49,10 +49,7 @@ describe("Tree View project picker service", () => {
     assert.ok(view.getNavigableElements().includes(button));
     assert.equal(button.style.display, "");
     button.click();
-    assert.deepEqual(
-      openPicker.mock.calls.map((call) => call.arguments),
-      [[extra]],
-    );
+    assert.deepEqual(globalThis.callArgs(openPicker), [[extra]]);
 
     button.classList.add("selected");
     pickerLease.dispose();

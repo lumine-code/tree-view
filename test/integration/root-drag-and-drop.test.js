@@ -1,6 +1,5 @@
 const { describe, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const path = require("path");
 const RootDragAndDropHandler = require("../../lib/root-drag-and-drop");
 
@@ -108,25 +107,17 @@ describe("project-root drag and drop", () => {
     );
 
     assert.deepEqual(sessionValue, { paths: [firstPath, secondPath] });
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        write.mock.calls,
-        [
-          dataTransfer,
-          {
-            kind: "project-roots",
-            token: "root-transfer-token",
-            effect: "move",
-            allowedLocations: ["center"],
-            source: { windowId: lumine.window.getId() },
-            items: [
-              { type: "directory", path: firstPath },
-              { type: "directory", path: secondPath },
-            ],
-          },
-        ],
-      ),
-    );
+    globalThis.assertCalledWith(write, dataTransfer, {
+      kind: "project-roots",
+      token: "root-transfer-token",
+      effect: "move",
+      allowedLocations: ["center"],
+      source: { windowId: lumine.window.getId() },
+      items: [
+        { type: "directory", path: firstPath },
+        { type: "directory", path: secondPath },
+      ],
+    });
     assert.equal(lumine.workspaceDrops.inspect(dataTransfer)?.kind, "project-roots");
     assert.deepEqual(lumine.workspaceDrops.read(dataTransfer)?.items, [
       { type: "directory", path: firstPath },
@@ -140,12 +131,7 @@ describe("project-root drag and drop", () => {
     assert.deepEqual(dataTransfer.types.slice(1), ["text/plain", "text/uri-list"]);
 
     sessionCallbacks.commit({}, sessionValue);
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        setPaths.mock.calls,
-        [[untouchedPath]],
-      ),
-    );
+    globalThis.assertCalledWith(setPaths, [untouchedPath]);
   });
 
   it("reorders every dragged root locally and settles without committing the move session", async (t) => {
@@ -178,19 +164,11 @@ describe("project-root drag and drop", () => {
       dropEvent(t, treeView.elementForTreeEntry(treeView.roots[3]), dataTransfer),
     );
 
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        setPaths.mock.calls,
-        [["a", "c", "b", "d"]],
-      ),
-    );
-    assert.ok(
-      rollback.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [
-          "local-token",
-          "project roots reordered within their source window",
-        ]),
-      ),
+    globalThis.assertCalledWith(setPaths, ["a", "c", "b", "d"]);
+    globalThis.assertCalledWith(
+      rollback,
+      "local-token",
+      "project roots reordered within their source window",
     );
     assert.equal(commit.mock.callCount(), 0);
   });
@@ -229,12 +207,7 @@ describe("project-root drag and drop", () => {
       dropEvent(t, treeView.elementForTreeEntry(treeView.roots[0]), dataTransfer),
     );
 
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        commit.mock.calls,
-        ["remote-token", { sourceWindowId: 10 }],
-      ),
-    );
+    globalThis.assertCalledWith(commit, "remote-token", { sourceWindowId: 10 });
     assert.deepEqual(lumine.project.getPaths(), ["target", "first", "second"]);
   });
 
@@ -271,13 +244,10 @@ describe("project-root drag and drop", () => {
 
     assert.equal(failure?.message, "The target window could not add every dragged project root");
     assert.equal(commit.mock.callCount(), 0);
-    assert.ok(
-      rollback.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [
-          "remote-token",
-          "The target window could not add every dragged project root",
-        ]),
-      ),
+    globalThis.assertCalledWith(
+      rollback,
+      "remote-token",
+      "The target window could not add every dragged project root",
     );
   });
 
@@ -312,10 +282,7 @@ describe("project-root drag and drop", () => {
         error.message === "The source window rejected the project-root transfer",
     );
 
-    assert.deepEqual(
-      setPaths.mock.calls.map((call) => call.arguments),
-      [[["target", "incoming"]], [["target"]]],
-    );
+    assert.deepEqual(globalThis.callArgs(setPaths), [[["target", "incoming"]], [["target"]]]);
     assert.deepEqual(lumine.project.getPaths(), ["target"]);
   });
 
@@ -341,9 +308,7 @@ describe("project-root drag and drop", () => {
     handler.onDragLeave(event);
     assert.equal(frames.length, 1);
     handler.onDragEnter(event);
-    assert.ok(
-      window.cancelAnimationFrame.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [1])),
-    );
+    globalThis.assertCalledWith(window.cancelAnimationFrame, 1);
     frames[0]();
     assert.equal(handler.placeholderEl, marker);
 

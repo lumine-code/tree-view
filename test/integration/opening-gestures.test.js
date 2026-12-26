@@ -173,10 +173,7 @@ describe("Tree View opening gestures", () => {
         : { ctrlKey: true, shiftKey: true };
     click(nameFor(second), modifiers);
 
-    assert.deepEqual(
-      range.mock.calls.map((call) => call.arguments),
-      [[second, false]],
-    );
+    assert.deepEqual(globalThis.callArgs(range), [[second, false]]);
     assert.deepEqual(tree.selectedPaths(), [folder.getPath(), first.getPath(), second.getPath()]);
 
     // Clicking an already selected row must also retain entries outside the range.
@@ -263,22 +260,16 @@ describe("Tree View opening gestures", () => {
     click(nameFor(second), { shiftKey: true, altKey: true });
     await flushMicrotasks();
 
-    assert.deepEqual(
-      reveal.mock.calls.map((call) => call.arguments),
-      [[second.getPath()]],
-    );
-    assert.deepEqual(
-      warning.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(reveal), [[second.getPath()]]);
+    assert.deepEqual(globalThis.callArgs(warning), [
       [
-        [
-          "Unable to run the selected opening action.",
-          {
-            detail: "Rejected",
-            dismissable: true,
-          },
-        ],
+        "Unable to run the selected opening action.",
+        {
+          detail: "Rejected",
+          dismissable: true,
+        },
       ],
-    );
+    ]);
     assert.equal(opening.mock.callCount(), 0);
   });
 
@@ -326,10 +317,7 @@ describe("Tree View opening gestures", () => {
       const range = t.mock.method(tree, "selectContinuousEntries");
       click(nameFor(second), { shiftKey: true });
 
-      assert.deepEqual(
-        range.mock.calls.map((call) => call.arguments),
-        [[second]],
-      );
+      assert.deepEqual(globalThis.callArgs(range), [[second]]);
       assert.deepEqual(tree.selectedPaths(), [first.getPath(), second.getPath()]);
       assert.equal(tree.multiSelectEnabled(), true);
 
@@ -674,10 +662,7 @@ describe("Tree View opening gestures", () => {
     const toggle = t.mock.method(folder, "toggleExpansion");
     click(nameFor(folder), { shiftKey: true });
 
-    assert.deepEqual(
-      range.mock.calls.map((call) => call.arguments),
-      [[folder]],
-    );
+    assert.deepEqual(globalThis.callArgs(range), [[folder]]);
     assert.equal(opening.mock.callCount(), 0);
     assert.equal(toggle.mock.callCount(), 0);
     assert.deepEqual(actions, []);
@@ -694,10 +679,7 @@ describe("Tree View opening gestures", () => {
         : { ctrlKey: true, shiftKey: true };
     click(tree.elementForTreeEntry(folder).querySelector(".tree-view-disclosure"), modifiers);
 
-    assert.deepEqual(
-      range.mock.calls.map((call) => call.arguments),
-      [[folder, false]],
-    );
+    assert.deepEqual(globalThis.callArgs(range), [[folder, false]]);
     assert.deepEqual(tree.selectedPaths(), [folder.getPath(), first.getPath(), second.getPath()]);
     assert.equal(opening.mock.callCount(), 0);
     assert.equal(toggle.mock.callCount(), 0);

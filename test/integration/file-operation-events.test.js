@@ -1,6 +1,5 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const FileOperationEvents = require("../../lib/file-operation-events");
 
 describe("tree-view.file-operations", () => {
@@ -169,21 +168,15 @@ describe("tree-view.file-operations", () => {
 
     assert.deepEqual(seen, ["first", "second", "after"]);
     await assert.doesNotReject(notification);
-    assert.ok(
-      console.error.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [
-          "tree-view file operation listener failed",
-          synchronous,
-        ]),
-      ),
+    globalThis.assertCalledWith(
+      console.error,
+      "tree-view file operation listener failed",
+      synchronous,
     );
-    assert.ok(
-      console.error.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [
-          "tree-view file operation listener failed",
-          asynchronous,
-        ]),
-      ),
+    globalThis.assertCalledWith(
+      console.error,
+      "tree-view file operation listener failed",
+      asynchronous,
     );
   });
 });

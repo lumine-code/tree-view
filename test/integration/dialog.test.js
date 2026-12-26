@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -277,18 +276,11 @@ describe("TreeView dialogs", () => {
 
       await dialog.confirm();
 
-      assert.ok(
-        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-          willCreate.mock.calls,
-          [
-            {
-              paths: [target],
-              entries: [{ path: target, isDirectory: false }],
-              signal: willCreate.mock.calls.at(-1).arguments[0].signal,
-            },
-          ],
-        ),
-      );
+      globalThis.assertCalledWith(willCreate, {
+        paths: [target],
+        entries: [{ path: target, isDirectory: false }],
+        signal: willCreate.mock.calls.at(-1).arguments[0].signal,
+      });
       assert.equal(fs.existsSync(target), false);
     });
 
@@ -542,27 +534,15 @@ describe("TreeView dialogs", () => {
         await lumine.commands.dispatch(dialog.miniEditor.element, command);
         await dialog.confirmPromise;
 
-        assert.ok(
-          ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-            willMove.mock.calls,
-            [
-              {
-                initialPath: source,
-                newPath: destination,
-                updateReferences,
-                signal: willMove.mock.calls.at(-1).arguments[0].signal,
-              },
-            ],
-          ),
-        );
+        globalThis.assertCalledWith(willMove, {
+          initialPath: source,
+          newPath: destination,
+          updateReferences,
+          signal: willMove.mock.calls.at(-1).arguments[0].signal,
+        });
         assert.equal(fs.existsSync(source), false);
         assert.equal(fs.readFileSync(destination, "utf8"), "content");
-        assert.ok(
-          ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-            onMove.mock.calls,
-            [{ initialPath: source, newPath: destination, open }],
-          ),
-        );
+        globalThis.assertCalledWith(onMove, { initialPath: source, newPath: destination, open });
       });
     }
 
@@ -589,19 +569,12 @@ describe("TreeView dialogs", () => {
 
       await dialog.confirm();
 
-      assert.ok(
-        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-          willMove.mock.calls,
-          [
-            {
-              initialPath: source,
-              newPath: path.join(projectPath, "renamed.txt"),
-              updateReferences: false,
-              signal: willMove.mock.calls.at(-1).arguments[0].signal,
-            },
-          ],
-        ),
-      );
+      globalThis.assertCalledWith(willMove, {
+        initialPath: source,
+        newPath: path.join(projectPath, "renamed.txt"),
+        updateReferences: false,
+        signal: willMove.mock.calls.at(-1).arguments[0].signal,
+      });
       assert.equal(fs.existsSync(source), true);
       assert.equal(fs.existsSync(path.join(projectPath, "renamed.txt")), false);
     });
@@ -704,27 +677,20 @@ describe("TreeView dialogs", () => {
 
       await dialog.confirm();
 
-      assert.deepEqual(
-        copy.mock.calls.map((call) => call.arguments),
-        [[source, destination]],
-      );
+      assert.deepEqual(globalThis.callArgs(copy), [[source, destination]]);
       assert.equal(onCopy.mock.callCount(), 0);
-      assert.deepEqual(
-        onCopyFailed.mock.calls.map((call) => call.arguments),
-        [[{ initialPath: source, newPath: destination }]],
-      );
-      assert.deepEqual(
-        lumine.notifications.addWarning.mock.calls.map((call) => call.arguments),
+      assert.deepEqual(globalThis.callArgs(onCopyFailed), [
+        [{ initialPath: source, newPath: destination }],
+      ]);
+      assert.deepEqual(globalThis.callArgs(lumine.notifications.addWarning), [
         [
-          [
-            "Failed to copy",
-            {
-              detail: `Source: ${source}\nDestination: ${destination}\n\n${error.message}`,
-              dismissable: true,
-            },
-          ],
+          "Failed to copy",
+          {
+            detail: `Source: ${source}\nDestination: ${destination}\n\n${error.message}`,
+            dismissable: true,
+          },
         ],
-      );
+      ]);
       assert.equal(dialog.closed, true);
     });
 
@@ -803,18 +769,11 @@ describe("TreeView dialogs", () => {
       await confirmation;
 
       assert.equal(copy.mock.callCount(), 1);
-      assert.ok(
-        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-          onCopy.mock.calls,
-          [
-            {
-              initialPath: source,
-              newPath: path.join(projectPath, "b.txt"),
-              open: false,
-            },
-          ],
-        ),
-      );
+      globalThis.assertCalledWith(onCopy, {
+        initialPath: source,
+        newPath: path.join(projectPath, "b.txt"),
+        open: false,
+      });
     });
 
     it("revalidates the destination after its will listener runs", async (t) => {
@@ -1064,20 +1023,12 @@ describe("TreeView dialogs", () => {
           lumine.keymaps.handleKeyboardEvent(event);
           await completed.promise;
 
-          assert.ok(
-            ((calls, expected) =>
-              calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-              willMove.mock.calls,
-              [
-                {
-                  initialPath: source,
-                  newPath: destination,
-                  updateReferences: altKey,
-                  signal: willMove.mock.calls.at(-1).arguments[0].signal,
-                },
-              ],
-            ),
-          );
+          globalThis.assertCalledWith(willMove, {
+            initialPath: source,
+            newPath: destination,
+            updateReferences: altKey,
+            signal: willMove.mock.calls.at(-1).arguments[0].signal,
+          });
           assert.equal(fs.existsSync(source), false);
           assert.equal(fs.readFileSync(destination, "utf8"), "content");
         } finally {

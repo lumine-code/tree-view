@@ -86,7 +86,7 @@ describe("RepositoryStatusObserver", () => {
     assert.deepEqual(updates.at(-1), [4, "main"]);
 
     for (const registration of registrations) registration.dispose();
-    assert.ok(repository.subscriberCount() === 0);
+    assert.equal(repository.subscriberCount(), 0);
     observer.destroy();
   });
 
@@ -113,7 +113,7 @@ describe("RepositoryStatusObserver", () => {
     scheduler.runAll();
 
     assert.deepEqual(updates, ["route:second"]);
-    assert.ok(firstRepository.subscriberCount() === 0);
+    assert.equal(firstRepository.subscriberCount(), 0);
     assert.equal(secondRepository.subscriberCount(), 1);
 
     secondRepository.notify();
@@ -121,7 +121,7 @@ describe("RepositoryStatusObserver", () => {
     scheduler.runAll();
 
     assert.deepEqual(updates, ["route:second"]);
-    assert.ok(secondRepository.subscriberCount() === 0);
+    assert.equal(secondRepository.subscriberCount(), 0);
     observer.destroy();
   });
 

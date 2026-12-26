@@ -124,11 +124,9 @@ describe("Tree View new file Launcher integration", () => {
 
   function expectNoOpening(filePath) {
     assert.equal(openLauncher.mock.callCount(), 0);
-    assert.ok(launcher.pickers.size === 0);
+    assert.equal(launcher.pickers.size, 0);
     assert.equal(
-      openWorkspace.mock.calls
-        .map((call) => call.arguments)
-        .some(([target]) => target === filePath),
+      globalThis.callArgs(openWorkspace).some(([target]) => target === filePath),
       false,
     );
     assert.equal(lumine.workspace.getMainWindow().showOpenDialog.mock.callCount(), 0);
@@ -166,10 +164,7 @@ describe("Tree View new file Launcher integration", () => {
     );
 
     const picker = launcher.pickers.get(pane.getContainer().getWindow());
-    assert.deepEqual(
-      openLauncher.mock.calls.map((call) => call.arguments),
-      [[{ path: filePath, pane }]],
-    );
+    assert.deepEqual(globalThis.callArgs(openLauncher), [[{ path: filePath, pane }]]);
     assert.equal(picker.context.path, filePath);
     assert.equal(picker.context.pane, pane);
     assert.equal(
@@ -179,17 +174,11 @@ describe("Tree View new file Launcher integration", () => {
         .some((item) => item.id === "text-editor"),
       true,
     );
-    assert.equal(
-      write.mock.calls.map((call) => call.arguments).filter(([target]) => target === filePath)
-        .length,
-      1,
-    );
+    assert.equal(globalThis.callArgs(write).filter(([target]) => target === filePath).length, 1);
     assert.equal(did.mock.callCount(), 1);
     assert.equal(fs.readFileSync(filePath, "utf8"), "");
     assert.equal(
-      openWorkspace.mock.calls
-        .map((call) => call.arguments)
-        .some(([target]) => target === filePath),
+      globalThis.callArgs(openWorkspace).some(([target]) => target === filePath),
       false,
     );
     assert.equal(lumine.workspace.getMainWindow().showOpenDialog.mock.callCount(), 0);
@@ -205,9 +194,7 @@ describe("Tree View new file Launcher integration", () => {
       false,
     );
     assert.equal(
-      openWorkspace.mock.calls
-        .map((call) => call.arguments)
-        .find(([target]) => target === filePath)[1].opener,
+      globalThis.callArgs(openWorkspace).find(([target]) => target === filePath)[1].opener,
       "text-editor",
     );
   });

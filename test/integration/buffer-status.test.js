@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -73,7 +72,7 @@ describe("tree entries with unsaved buffers", () => {
     assert.equal(parent.status, null);
   });
 
-  it("reads buffers already modified before the tree entry is created", async () => {
+  it("reads buffers already modified before the tree entry is created", () => {
     buffer.insert([0, 0], "changed");
     assert.equal(file().status, "modified");
     assert.equal(directory().status, "modified");
@@ -91,7 +90,7 @@ describe("tree entries with unsaved buffers", () => {
     assert.equal(parent.status, null);
   });
 
-  it("does not project a nested repository's dirty buffers onto a non-Git parent", async () => {
+  it("does not project a nested repository's dirty buffers onto a non-Git parent", () => {
     lumine.repositories.getForPath.mock.mockImplementation((candidate) =>
       candidate === root ? null : repository,
     );
@@ -102,7 +101,7 @@ describe("tree entries with unsaved buffers", () => {
     assert.equal(parent.status, null);
   });
 
-  it("does not mix a nested checkout's buffer state into a containing repository", async () => {
+  it("does not mix a nested checkout's buffer state into a containing repository", () => {
     const nested = { ...repository };
     lumine.repositories.getForPath.mock.mockImplementation((candidate) =>
       candidate === root ? repository : nested,
@@ -131,7 +130,7 @@ describe("tree entries with unsaved buffers", () => {
   });
 
   for (const status of ["added", "conflicted", "ignored"]) {
-    it(`preserves ${status} coloring in files and directories`, async () => {
+    it(`preserves ${status} coloring in files and directories`, () => {
       summary = { [status]: true };
       ignored = status === "ignored";
       const entry = file();
@@ -151,7 +150,7 @@ describe("tree entries with unsaved buffers", () => {
     assert.equal(entry.status, "modified");
   });
 
-  it("updates both paths when a dirty buffer moves", async () => {
+  it("updates both paths when a dirty buffer moves", () => {
     const original = file();
     const otherPath = path.join(root, "renamed.txt");
     fs.writeFileSync(otherPath, "original\n");
@@ -211,9 +210,9 @@ describe("tree entries with unsaved buffers", () => {
     assert.equal(index.hasModifiedDescendant(directory), true);
     closeSecond();
     assert.equal(index.hasModifiedDescendant(directory), false);
-    assert.ok(enumerated === 0);
+    assert.equal(enumerated, 0);
     index.dispose();
-    assert.ok(index.modifiedDescendants.size === 0);
+    assert.equal(index.modifiedDescendants.size, 0);
   });
 
   it("does not revive a pending save when a clean buffer moves away and back", async () => {
@@ -240,14 +239,10 @@ describe("tree entries with unsaved buffers", () => {
     buffer.setPath(renamed);
     lumine.repositories.getForPath.mock.resetCalls();
     assert.equal(observer.hasModifiedDescendant(root, repository), true);
-    assert.ok(
-      lumine.repositories.getForPath.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [renamed]),
-      ),
-    );
+    globalThis.assertCalledWith(lumine.repositories.getForPath, renamed);
   });
 
-  it("clears the overlay when the buffer is destroyed", async () => {
+  it("clears the overlay when the buffer is destroyed", () => {
     const entry = file();
     const parent = directory();
     buffer.insert([0, 0], "changed");
@@ -256,7 +251,7 @@ describe("tree entries with unsaved buffers", () => {
     assert.equal(parent.status, null);
   });
 
-  it("does not update unrelated entries on a buffer change", async (t) => {
+  it("does not update unrelated entries on a buffer change", (t) => {
     file();
     const unrelated = file(path.join(root, "other.txt"));
     t.mock.method(unrelated, "updateStatus");
@@ -264,12 +259,12 @@ describe("tree entries with unsaved buffers", () => {
     assert.equal(unrelated.updateStatus.mock.callCount(), 0);
   });
 
-  it("releases buffer observers with the last entry and resumes on reopening", async () => {
+  it("releases buffer observers with the last entry and resumes on reopening", () => {
     const entry = file();
     entry.destroy();
     models = [];
     assert.equal(observer.subscription, null);
-    assert.ok(observer.buffers.size === 0);
+    assert.equal(observer.buffers.size, 0);
     buffer.insert([0, 0], "changed");
     assert.equal(file().status, "modified");
   });
@@ -300,7 +295,7 @@ describe("tree entries with unsaved buffers", () => {
     });
   }
 
-  it("emits a status change when staging changes without a classification change", async (t) => {
+  it("emits a status change when staging changes without a classification change", (t) => {
     summary = { modified: true, staged: true, unstaged: false };
     const entry = file();
     const parent = directory();

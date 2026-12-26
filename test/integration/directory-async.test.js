@@ -90,9 +90,8 @@ describe("TreeView Directory asynchronous initial loading", () => {
   }
 
   function asyncCallCount(method) {
-    return fs.promises[method].mock.calls
-      .map((call) => call.arguments)
-      .filter(([fullPath]) => isFixturePath(fullPath)).length;
+    return globalThis.callArgs(fs.promises[method]).filter(([fullPath]) => isFixturePath(fullPath))
+      .length;
   }
 
   function createDirectory({ useSyncFS = false, ignoredNames = { matches: () => false } } = {}) {
@@ -178,7 +177,7 @@ describe("TreeView Directory asynchronous initial loading", () => {
     const settled = t.mock.fn();
     firstExpansion.then(settled);
     assert.equal(secondExpansion, firstExpansion);
-    assert.ok(directory.entries.size === 0);
+    assert.equal(directory.entries.size, 0);
     assert.equal(fs.readdirSync.mock.callCount(), 0);
     assert.equal(fs.lstatSyncNoException.mock.callCount(), 0);
 
@@ -223,7 +222,7 @@ describe("TreeView Directory asynchronous initial loading", () => {
         await expansion;
         await nextTurn();
 
-        assert.ok(directory.entries.size === 0);
+        assert.equal(directory.entries.size, 0);
         assert.equal(added.mock.callCount(), 0);
         assert.equal(expanded.mock.callCount(), 0);
         assert.equal(lumine.fileWatchClient.watchDirectory.mock.callCount(), 0);
@@ -253,14 +252,14 @@ describe("TreeView Directory asynchronous initial loading", () => {
       assert.ok(settled.mock.callCount() > 0);
       assert.equal(watcher.dispose.mock.callCount(), 1);
       assert.equal(model.destroyed, true);
-      assert.ok(directory.entries.size === 0);
+      assert.equal(directory.entries.size, 0);
       assert.equal(expanded.mock.callCount(), 0);
 
       watcherReady.resolve();
       await expansion;
       await nextTurn();
       assert.equal(expanded.mock.callCount(), 0);
-      assert.ok(directory.entries.size === 0);
+      assert.equal(directory.entries.size, 0);
     });
   }
 
@@ -285,7 +284,7 @@ describe("TreeView Directory asynchronous initial loading", () => {
     directory.collapse();
     await flushMicrotasks();
     assert.ok(settled.mock.callCount() > 0);
-    assert.ok(directory.entries.size === 0);
+    assert.equal(directory.entries.size, 0);
 
     realpath.resolve();
     await expansion;
@@ -314,7 +313,7 @@ describe("TreeView Directory asynchronous initial loading", () => {
       assert.equal(publications.length, 1);
       assert.equal(publications[0].length, entries.length);
       for (const model of publications[0]) assert.equal(model.destroyed, true);
-      assert.ok(directory.entries.size === 0);
+      assert.equal(directory.entries.size, 0);
       assert.equal(lumine.fileWatchClient.watchDirectory.mock.callCount(), 0);
       assert.equal(expanded.mock.callCount(), 0);
     });
@@ -651,8 +650,8 @@ describe("TreeView Directory asynchronous initial loading", () => {
     assert.equal(squashed.sourcePath, squashedPath);
     assert.equal(squashed.realPath, canonicalDirectoryPath);
     assert.equal(symlink.realPath, canonicalFilePath);
-    const directoryReads = fs.promises.readdir.mock.calls
-      .map((call) => call.arguments)
+    const directoryReads = globalThis
+      .callArgs(fs.promises.readdir)
       .filter(([fullPath]) => isFixturePath(fullPath));
     assert.deepEqual(
       directoryReads.map(([fullPath]) => fullPath),
@@ -660,7 +659,7 @@ describe("TreeView Directory asynchronous initial loading", () => {
     );
     assert.equal(asyncCallCount("lstat"), 2);
     assert.equal(asyncCallCount("stat"), 1);
-    assert.ok(asyncCallCount("realpath") === 0);
+    assert.equal(asyncCallCount("realpath"), 0);
 
     mockAsync("stat", async () => {
       throw Object.assign(new Error("Retained symlink target disappeared"), { code: "ENOENT" });
@@ -678,8 +677,8 @@ describe("TreeView Directory asynchronous initial loading", () => {
     assert.deepEqual(directory.getEntries(), ["first.txt"]);
     assert.ok(fs.readdirSync.mock.callCount() > 0);
     assert.ok(fs.lstatSyncNoException.mock.callCount() > 0);
-    assert.ok(asyncCallCount("readdir") === 0);
-    assert.ok(asyncCallCount("lstat") === 0);
+    assert.equal(asyncCallCount("readdir"), 0);
+    assert.equal(asyncCallCount("lstat"), 0);
   });
 
   it("keeps immediate child creation during expand when useSyncFS is true", async () => {
@@ -689,7 +688,7 @@ describe("TreeView Directory asynchronous initial loading", () => {
 
     assert.notEqual(directory.entries.get("first.txt"), undefined);
     assert.ok(fs.readdirSync.mock.callCount() > 0);
-    assert.ok(asyncCallCount("readdir") === 0);
+    assert.equal(asyncCallCount("readdir"), 0);
     watcherReady.resolve();
     await expansion;
   });

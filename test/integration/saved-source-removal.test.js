@@ -56,20 +56,17 @@ describe("Saved document file removal", () => {
       true,
     );
     await lumine.commands.dispatch(extra.getElement(), "tree-view:reveal-active-file");
-    assert.deepEqual(
-      revealPath.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(revealPath), [
       [
-        [
-          secondary.getPath(),
-          {
-            show: true,
-            navigation: true,
-          },
-        ],
+        secondary.getPath(),
+        {
+          show: true,
+          navigation: true,
+        },
       ],
-    );
+    ]);
   });
-  it("does not offer reveal with no project root", async () => {
+  it("does not offer reveal with no project root", () => {
     const TreeViewPackage = require("../../lib/tree-view-package");
     main = new TreeViewPackage();
     main.initialize();
@@ -88,10 +85,7 @@ describe("Saved document file removal", () => {
     const contents = fs.readFileSync(file, "utf8");
     assert.equal(tree.treeEntryForPath(file), null);
     await tree.removeSelectedEntries({ target: editor.getElement() });
-    assert.deepEqual(
-      lumine.shell.trashItem.mock.calls.map((call) => call.arguments),
-      [[file]],
-    );
+    assert.deepEqual(globalThis.callArgs(lumine.shell.trashItem), [[file]]);
     assert.equal(fs.readFileSync(file, "utf8"), contents);
   });
 });

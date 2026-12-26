@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const os = require("os");
 const path = require("path");
 const { Emitter } = require("lumine");
@@ -229,12 +228,7 @@ describe("tree-view.directory", () => {
     entries = [{ name: "hidden.png", kind: "file" }];
     lumine.config.set("tree-view.hideIgnoredNames", true);
     await service.listFiles(directoryPath);
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        matcher.matches.mock.calls,
-        [path.join("photos", "hidden.png")],
-      ),
-    );
+    globalThis.assertCalledWith(matcher.matches, path.join("photos", "hidden.png"));
   });
 
   it("anchors ignored names at the directory outside the project", async () => {
@@ -243,9 +237,7 @@ describe("tree-view.directory", () => {
     entries = [{ name: "hidden.png", kind: "file" }];
     lumine.config.set("tree-view.hideIgnoredNames", true);
     await service.listFiles(directoryPath);
-    assert.ok(
-      matcher.matches.mock.calls.some((call) => isDeepStrictEqual(call.arguments, ["hidden.png"])),
-    );
+    globalThis.assertCalledWith(matcher.matches, "hidden.png");
   });
 
   it("returns an empty listing when a directory cannot be read", async () => {
@@ -285,17 +277,9 @@ describe("tree-view.directory", () => {
     const secondChanged = t.mock.fn();
     const first = service.watchDirectory(directoryPath, changed);
     const second = service.watchDirectory(directoryPath, secondChanged);
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        lumine.fileWatchClient.watchDirectory.mock.calls,
-        [
-          directoryPath,
-          {
-            recursive: false,
-          },
-        ],
-      ),
-    );
+    globalThis.assertCalledWith(lumine.fileWatchClient.watchDirectory, directoryPath, {
+      recursive: false,
+    });
     assert.equal(first.ready, firstWatcher.ready);
     firstWatcher.arm();
     secondWatcher.arm();

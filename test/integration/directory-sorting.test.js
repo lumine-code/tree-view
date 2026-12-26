@@ -239,7 +239,7 @@ describe("TreeView Directory sorting and incremental enumeration", () => {
     }
     assert.deepEqual(added, []);
     assert.deepEqual(removed, []);
-    assert.ok(dateReads === 0);
+    assert.equal(dateReads, 0);
 
     const originalName = "file2.js";
     const renamedName = "file20.a";
@@ -321,7 +321,7 @@ describe("TreeView Directory sorting and incremental enumeration", () => {
 
     dateReads = 0;
     directory.reload();
-    assert.ok(dateReads === 0);
+    assert.equal(dateReads, 0);
     for (const [name, model] of originalModels) {
       assert.equal(directory.entries.get(name), model);
     }

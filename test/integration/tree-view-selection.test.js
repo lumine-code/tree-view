@@ -1,0 +1,305 @@
+const { describe, it, beforeEach, afterEach } = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const useProjectTree = require("./helpers/project-tree");
+
+describe("TreeView construction", () => {
+  const createTree = useProjectTree();
+  let treeView;
+
+  describe("the selection a package reads", () => {
+    it("leaves out the section header, which is a label rather than a path", () => {
+      treeView = createTree();
+      const section = treeView.addSpecialRoot({
+        name: "Recent",
+        className: "recent",
+        entryClassName: "recent-entry",
+        iconClass: "icon-history",
+        getEntries: () => [__filename],
+      });
+
+      treeView.selectEntry(section.root);
+      treeView.selectMultipleEntries(section.entries[0]);
+
+      assert.deepEqual(treeView.selectedPaths(), [__filename]);
+    });
+  });
+
+  describe("copying the selected entry's path", () => {
+    beforeEach((t) => {
+      t.mock.method(lumine.clipboard, "write", () => {});
+    });
+
+    it("copies the path the first time an entry is selected", () => {
+      treeView = createTree();
+      const root = treeView.roots[0];
+
+      treeView.selectEntry(root);
+      treeView.copySelectedEntryPath();
+
+      globalThis.assertCalledWith(lumine.clipboard.write, root.getPath());
+    });
+
+    it("copies every selected path, one per line and in row order", async () => {
+      treeView = createTree();
+      await treeView.revealPath(__filename);
+      const file = treeView.selectedEntry();
+      const root = treeView.roots[0];
+
+      treeView.selectEntry(root);
+      treeView.selectMultipleEntries(file);
+      treeView.copySelectedEntryPath();
+
+      globalThis.assertCalledWith(lumine.clipboard.write, `${root.getPath()}\n${__filename}`);
+    });
+
+    it("leaves out the rows a relative path cannot be made of", async () => {
+      treeView = createTree();
+      await treeView.revealPath(__filename);
+      const file = treeView.selectedEntry();
+
+      // The project folder relativizes to nothing, so the line it would
+      // contribute is empty — it drops out rather than copying a blank line.
+      treeView.selectEntry(treeView.roots[0]);
+      treeView.selectMultipleEntries(file);
+      treeView.copySelectedEntryPath(true);
+
+      globalThis.assertCalledWith(
+        lumine.clipboard.write,
+        path.relative(path.resolve(__dirname, "../.."), __filename),
+      );
+    });
+
+    it("copies a path on screen twice only once", async () => {
+      treeView = createTree();
+      const section = treeView.addSpecialRoot({
+        name: "Recent",
+        className: "recent",
+        entryClassName: "recent-entry",
+        iconClass: "icon-history",
+        getEntries: () => [__filename],
+      });
+      await treeView.revealPath(__filename);
+      const projectRow = treeView.selectedEntry();
+
+      // A pinned row and the project row stand for the same file, and the
+      // header for no file at all.
+      treeView.selectEntry(section.root);
+      treeView.selectMultipleEntries(section.entries[0]);
+      treeView.selectMultipleEntries(projectRow);
+      treeView.copySelectedEntryPath();
+
+      globalThis.assertCalledWith(lumine.clipboard.write, __filename);
+    });
+
+    it("copies a path relative to the project folder holding it", async () => {
+      treeView = createTree();
+      await treeView.revealPath(__filename);
+
+      treeView.copySelectedEntryPath(true);
+
+      globalThis.assertCalledWith(
+        lumine.clipboard.write,
+        path.relative(path.resolve(__dirname, "../.."), __filename),
+      );
+    });
+
+    it("leaves the clipboard alone for a project folder, which relativizes to nothing", () => {
+      treeView = createTree();
+
+      treeView.selectEntry(treeView.roots[0]);
+      treeView.copySelectedEntryPath(true);
+
+      assert.equal(lumine.clipboard.write.mock.callCount(), 0);
+    });
+
+    it("leaves the clipboard alone for a section header, which owns no path", () => {
+      treeView = createTree();
+      const section = treeView.addSpecialRoot({
+        name: "Recent",
+        className: "recent",
+        entryClassName: "recent-entry",
+        iconClass: "icon-history",
+        getEntries: () => [__filename],
+      });
+
+      treeView.selectEntry(section.root);
+      treeView.copySelectedEntryPath();
+
+      assert.equal(lumine.clipboard.write.mock.callCount(), 0);
+    });
+  });
+
+  describe("expanding the selected entry", () => {
+    beforeEach((t) => {
+      const openResult = Promise.resolve();
+      t.mock.method(lumine.workspace, "open", () => openResult);
+    });
+
+    it("leaves a selected file closed", async () => {
+      treeView = createTree();
+      await treeView.revealPath(__filename);
+      const selectedFile = treeView.selectedEntry();
+
+      lumine.commands.dispatch(treeView.element, "tree-view:expand-item");
+
+      assert.equal(treeView.selectedEntry(), selectedFile);
+      assert.equal(lumine.workspace.open.mock.callCount(), 0);
+    });
+
+    it("still delegates a selected directory to its expand behavior", (t) => {
+      treeView = createTree();
+      const root = treeView.roots[0];
+      treeView.selectEntry(root);
+      t.mock.method(treeView, "expandDirectory");
+
+      lumine.commands.dispatch(treeView.element, "tree-view:expand-item");
+
+      assert.notEqual(treeView.expandDirectory.mock.callCount(), 0);
+    });
+  });
+
+  describe("the context menu of a project folder", () => {
+    let pack, disposable;
+
+    const openMenu = () => {
+      const packagePath = path.resolve(__dirname, "../..");
+      pack = lumine.packages.loadPackage(packagePath);
+      assert.equal(pack.path, packagePath);
+      const [, menu] = pack.menus.find(([menuPath]) => menuPath.endsWith("main.jsonc"));
+      disposable = lumine.contextMenu.add(menu["context-menu"]);
+
+      treeView = createTree();
+      lumine.workspace.getLeftDock().getActivePane().getElement().appendChild(treeView.element);
+      globalThis.attachToDOM(lumine.workspace.getElement());
+      return treeView.elementForTreeEntry(treeView.roots[0]).querySelector(":scope > .header");
+    };
+
+    const labels = (element) =>
+      lumine.contextMenu
+        .templateForElement(element)
+        .filter((item) => item.visible !== false)
+        .map((item) => item.label);
+
+    afterEach(async () => {
+      disposable?.dispose();
+      if (pack) await lumine.packages.unloadPackage(pack.name);
+      disposable = pack = null;
+    });
+
+    it("claims the project-relative path item so the whole-tree menu cannot offer it", () => {
+      const rootHeader = openMenu();
+
+      assert.ok(labels(rootHeader).includes("Copy Full Path"));
+      assert.ok(!labels(rootHeader).includes("Copy Project Path"));
+      assert.ok(labels(treeView.list).includes("Copy Project Path"));
+    });
+
+    // Project management stays together after file operations and path copying.
+    it("keeps the items that act on the project in one run", () => {
+      const rootHeader = openMenu();
+      const shown = labels(rootHeader);
+      const at = (label) => shown.indexOf(label);
+
+      const project = [
+        "Add Project Folder…",
+        "Remove Project Folder",
+        "Collapse All Project Folders",
+      ];
+      for (const label of project) assert.ok(at(label) > -1);
+      assert.deepEqual(
+        project.map(at),
+        project.map((_, i) => at(project[0]) + i),
+      );
+
+      assert.ok(!shown.includes("Open in New Window"));
+      assert.ok(!shown.includes("Open in Detached Window"));
+      assert.ok(!shown.includes("Open in This Window"));
+      assert.ok(at("Add Project Folder…") > at("Paste"));
+      assert.ok(at("Copy Full Path") < at("Add Project Folder…"));
+    });
+
+    it("keeps path items before project actions without old window actions", () => {
+      openMenu();
+      const shown = labels(treeView.list);
+      const at = (label) => shown.indexOf(label);
+
+      assert.ok(!shown.includes("Open in New Window"));
+      assert.ok(!shown.includes("Open in Detached Window"));
+      assert.ok(!shown.includes("Open in This Window"));
+      assert.ok(at("Add Project Folder…") > at("Paste"));
+      assert.ok(at("Copy Full Path") < at("Add Project Folder…"));
+      assert.equal(at("Copy Project Path"), at("Copy Full Path") + 1);
+    });
+
+    // The same four rows core writes flat in the pane menu, spelled the same
+    // way. Core's block is scoped away from dock panes so it never reaches the
+    // tree, which means there is nothing here to collide with and no reason to
+    // hide them behind a submenu the user would have to hunt for.
+    it("writes core's flat split rows, on files only", async () => {
+      openMenu();
+      await treeView.revealPath(__filename);
+      treeView.showFullMenu();
+      const splits = (element) =>
+        lumine.contextMenu
+          .templateForElement(element)
+          .filter((item) => item.label?.startsWith("Split"));
+
+      const fileRow = treeView.elementForTreeEntry(treeView.selectedEntry());
+      const fileLabels = labels(fileRow);
+      assert.ok(!fileLabels.includes("Open in New Window"));
+      assert.ok(!fileLabels.includes("Open in Detached Window"));
+      assert.ok(!fileLabels.includes("Open in This Window"));
+      assert.ok(
+        !labels(treeView.elementForTreeEntry(treeView.roots[0])).includes(
+          "Open in Detached Window",
+        ),
+      );
+      assert.deepEqual(
+        splits(fileRow).map((item) => item.label),
+        ["Split Up", "Split Down", "Split Left", "Split Right"],
+      );
+      assert.equal(
+        splits(fileRow).every((item) => item.submenu == null),
+        true,
+      );
+
+      // A folder cannot be opened into a pane, so it is offered nothing.
+      assert.deepEqual(splits(treeView.elementForTreeEntry(treeView.roots[0])), []);
+    });
+
+    // The commands read the whole selection, so the menu that only appears
+    // for a whole selection has to offer them.
+    it("offers both path items to a multiple selection", () => {
+      openMenu();
+      treeView.showMultiSelectMenu();
+      const shown = labels(treeView.list);
+
+      assert.ok(shown.includes("Copy Full Path"));
+      assert.equal(shown.indexOf("Copy Project Path"), shown.indexOf("Copy Full Path") + 1);
+      // Still the multi-select menu, not the single-entry one.
+      assert.ok(!shown.includes("Rename"));
+    });
+  });
+
+  describe("the context menu marker for a virtual selection", () => {
+    it("marks the list only while every selected row is virtual", () => {
+      treeView = createTree();
+      const section = treeView.addSpecialRoot({
+        name: "Recent",
+        className: "recent",
+        entryClassName: "recent-entry",
+        iconClass: "icon-history",
+        getEntries: () => [__filename],
+      });
+
+      treeView.selectEntry(section.entries[0]);
+      treeView.showFullMenu();
+      assert.ok(treeView.list.classList.contains("special-select"));
+
+      treeView.selectEntry(treeView.roots[0]);
+      treeView.showFullMenu();
+      assert.ok(!treeView.list.classList.contains("special-select"));
+    });
+  });
+});

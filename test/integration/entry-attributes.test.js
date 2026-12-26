@@ -204,7 +204,7 @@ describe("tree-view entry attributes", () => {
       assert.equal(element.classList.contains("selected"), false);
       assert.equal(element.getAttribute("aria-selected"), "false");
       assert.equal(element.classList.contains("status-added"), false);
-      assert.ok(view.indentGuides.childElementCount === 0);
+      assert.equal(view.indentGuides.childElementCount, 0);
       assert.equal(element.getAttribute("aria-level"), "1");
       assert.equal(element.classList.contains("expanded"), false);
       assert.equal(element.classList.contains("collapsed"), true);

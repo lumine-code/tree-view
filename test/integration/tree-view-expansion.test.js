@@ -173,10 +173,7 @@ describe("TreeView asynchronous expansion generations", () => {
     treeView.treeEntries.add(firstChild);
     treeView.treeEntries.add(laterChild);
     const oldExpansion = track(treeView.expandTreeEntry(root, true));
-    assert.deepEqual(
-      firstChild.expand.mock.calls.map((call) => call.arguments),
-      [[true]],
-    );
+    assert.deepEqual(globalThis.callArgs(firstChild.expand), [[true]]);
 
     treeView.collapseTreeEntry(root);
     const mockResult = newReady.promise;
