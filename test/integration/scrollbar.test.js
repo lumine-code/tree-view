@@ -162,6 +162,22 @@ describe("Tree View scrollbar with sticky directory headers", () => {
       assert.equal(extra[700].views.size, 0);
     });
 
+    it("keeps live rows across repeated multi-step reversals and releases them on a jump", () => {
+      const scan = () => {
+        for (const step of [0, 6, 12, 18, 24, 30, 36, 30, 24, 18, 12, 6, 0]) {
+          treeView.setScrollTop(extra[700 + step].top);
+          checkCoverage();
+        }
+      };
+      scan();
+      const rows = [...treeView.rowViews];
+      scan();
+      for (const [entry, view] of rows) assert.equal(treeView.rowViews.get(entry), view);
+      treeView.setScrollTop(extra[1200].top);
+      checkCoverage();
+      for (const [entry] of rows) assert.equal(entry.views.size, 0);
+    });
+
     it("mounts a retired row when scrolling through a frozen drag layout", () => {
       const transfer = new DataTransfer();
       const source = treeView.visibleRows[3];
