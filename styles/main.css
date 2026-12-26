@@ -685,11 +685,10 @@
     }
   }
 
-  .tree-view-special {
-    .status-removed .name {
-      opacity: 0.5;
-      text-decoration: line-through;
-    }
+  .tree-view-special .status-removed .name,
+  .entry.retired-during-drag .name {
+    opacity: 0.5;
+    text-decoration: line-through;
   }
 }
 

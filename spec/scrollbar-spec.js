@@ -140,6 +140,28 @@ describe("Tree View scrollbar with sticky directory headers", () => {
       expect(treeView.scroller.scrollTop).toBe(0);
     });
 
+    it("mounts a retired row when scrolling through a frozen drag layout", () => {
+      const transfer = new DataTransfer();
+      const source = treeView.visibleRows[3];
+      treeView.selectEntry(source);
+      const sourceRow = treeView.elementForTreeEntry(source);
+      sourceRow.dispatchEvent(
+        new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: transfer }),
+      );
+      const removed = extra[1000];
+      expect(treeView.elementForTreeEntry(removed)).toBeNull();
+      treeView.applyDirectoryListing(nested, { removed: new Set([removed.item]), added: [] });
+      treeView.setScrollTop(removed.top);
+      checkCoverage();
+      const retired = treeView.elementForTreeEntry(removed);
+      expect(retired).toHaveClass("retired-during-drag");
+      expect(sourceRow.isConnected).toBeTrue();
+      sourceRow.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: transfer }));
+      expect(retired.isConnected).toBeFalse();
+      expect(treeView.visibleRows).not.toContain(removed);
+      checkCoverage();
+    });
+
     it("keeps live interaction targets while unrelated rows leave the DOM", () => {
       const entries = treeView.visibleRows.slice(4, 8);
       const [hover, menu, drag, ordinary] = entries.map((e) => treeView.elementForTreeEntry(e));

@@ -125,6 +125,51 @@ describe("Tree selection at listing publication", () => {
     expect(tree.selectedPaths()).toEqual([other]);
   });
 
+  it("does not jump to the destination or expand it when moving an active file", async () => {
+    const folder = path.join(project, "folder");
+    fs.mkdirSync(folder);
+    await root.directory.reloadAsync();
+    await lumine.workspace.open(source);
+    tree.selectEntryForPath(source);
+    const changes = [];
+    tree.onDidChangeSelection(({ paths }) => changes.push(paths));
+    await tree.runFileMove(source, path.join(folder, path.basename(source)));
+    expect(changes).toEqual([]);
+    await root.directory.reloadAsync();
+    expect(changes).toEqual([[project]]);
+    expect(tree.treeEntryForPath(folder).isExpanded).toBeFalse();
+  });
+
+  it("keeps the original selection until the listing changes in collapsed directory mode", async () => {
+    lumine.config.set("tree-view.squashDirectoryNames", true);
+    root = tree.roots[0];
+    await root.expand();
+    tree.selectEntryForPath(source);
+    spyOn(lumine.shell, "trashItem").and.callFake((file) => fs.unlinkSync(file));
+    await tree.removeSelectedEntries({ target: tree.element });
+    expect(tree.selectedPaths()).toEqual([source]);
+    await root.directory.reloadAsync();
+    expect(tree.selectedEntry()).toBe(root);
+  });
+
+  it("restores selection on a directory that becomes part of a squashed chain", async () => {
+    const parent = path.join(project, "folder"),
+      nested = path.join(parent, "nested");
+    fs.mkdirSync(nested, { recursive: true });
+    const file = path.join(parent, "file.txt");
+    fs.writeFileSync(file, "example");
+    lumine.config.set("tree-view.squashDirectoryNames", true);
+    await tree.roots[0].expand();
+    const folder = tree.treeEntryForPath(parent);
+    await folder.expand();
+    tree.selectEntryForPath(file);
+    const update = spyOn(tree, "updateRoots").and.callThrough();
+    fs.unlinkSync(file);
+    await folder.directory.reloadAsync();
+    await update.calls.mostRecent().returnValue;
+    expect(tree.selectedPaths()).toEqual([nested]);
+  });
+
   it("reveals a newly created directory after rebuilding squashed paths", async () => {
     lumine.config.set("tree-view.squashDirectoryNames", true);
     await tree.roots[0].expand();

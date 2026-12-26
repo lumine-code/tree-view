@@ -77,6 +77,8 @@ The ordinary rename confirmation changes the path without waiting for language s
 
 Tree view moves update the paths of open documents in the initiating workspace while preserving edits and view state. External renames follow the separate [document-move policy](https://github.com/lumine-code/lumine/blob/master/docs/file-watching.md#document-moves), keeping unsaved contents at their original path.
 
+While you drag, the tree keeps rows in place so the folder under the pointer stays put. Entries that disappear from their original location are dimmed and crossed out. You can still scroll, but you cannot drop onto a crossed-out folder. The tree updates when you drop or cancel.
+
 ## Services
 
 - [`tree-view.directory`](docs/tree-view.directory.md): provided to list sibling files using the tree's sorting and visibility settings, observe policy changes and watch directory membership.
