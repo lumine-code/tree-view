@@ -588,6 +588,67 @@ describe("TreeView Directory asynchronous initial loading", () => {
     }
   });
 
+  it("keeps the previous complete directory while a replacement is prepared and superseded", async (t) => {
+    mockAsync("lstat", async () => statsFor("file"));
+    await directory.reloadAsync();
+    const first = directory.entries.get("first.txt");
+    const prepared = gate();
+    const release = gate();
+    directory.prepareView = async (models) => {
+      prepared.resolve(models);
+      await release.promise;
+    };
+    const publish = t.mock.fn();
+    directory.onDidChangeEntries(publish);
+    entries = Array.from({ length: 800 }, (_, i) => ({ name: `pending-${i}`, kind: "file" }));
+    const refreshing = directory.reloadAsync({ rescan: true });
+    const pending = await prepared.promise;
+    assert.deepEqual([...directory.entries.values()], [first]);
+    assert.equal(first.destroyed, false);
+    assert.equal(publish.mock.callCount(), 0);
+
+    entries = [{ name: "latest.txt", kind: "file" }];
+    assert.equal(directory.reloadAsync({ rescan: true }), refreshing);
+    release.resolve();
+    await refreshing;
+    assert.equal(publish.mock.callCount(), 1);
+    assert.ok([...pending.values()].every((entry) => entry.destroyed));
+    assert.deepEqual([...directory.entries.keys()], ["latest.txt"]);
+    assert.equal(first.destroyed, true);
+  });
+
+  it("rechecks the sorting policy after yielding to prepare a wide listing", async () => {
+    entries = Array.from({ length: 640 }, (_, i) => ({
+      name: `file-${i}.${i % 2 ? "css" : "js"}`,
+      kind: "file",
+    }));
+    mockAsync("lstat", async () => statsFor("file"));
+    directory.prepareView = async () => {
+      lumine.config.set("tree-view.sortByExtension", true);
+    };
+    await directory.reloadAsync();
+    const names = [...directory.entries.keys()];
+    assert.deepEqual(names.slice(0, 3), ["file-1.css", "file-3.css", "file-5.css"]);
+    assert.equal(names[320], "file-0.js");
+    assert.equal(names.length, entries.length);
+  });
+
+  it("publishes the accepted listing when a removed model requests another scan", async (t) => {
+    mockAsync("lstat", async () => statsFor("file"));
+    await directory.reloadAsync();
+    const first = directory.entries.get("first.txt");
+    first.onDidDestroy(() => directory.reloadAsync({ rescan: true }));
+    entries = Array.from({ length: 600 }, (_, i) => ({ name: `file-${i}`, kind: "file" }));
+    const publish = t.mock.fn();
+    directory.onDidChangeEntries(publish);
+    await directory.reloadAsync({ rescan: true });
+    assert.equal(publish.mock.callCount(), 1);
+    const change = publish.mock.calls[0].arguments[0];
+    assert.deepEqual([...change.removed], [first]);
+    assert.equal(change.added.length, entries.length);
+    assert.equal(directory.entries.size, entries.length);
+  });
+
   it("retains ignored children and publishes the current sort when settings change during a scan", async () => {
     directory.destroy();
     directory = createDirectory({

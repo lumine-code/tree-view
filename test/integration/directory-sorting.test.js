@@ -4,6 +4,7 @@ const os = require("os");
 const path = require("path");
 const naturalCompare = require("natural-compare-lite");
 const Directory = require("../../lib/directory");
+const { sortEntries, sortEntriesAsync } = require("../../lib/entry-sorting");
 const fs = require("../../lib/fs-compat");
 
 const DATE_VALUES = {
@@ -34,6 +35,29 @@ const MIXED_ENTRIES = [
   { name: "directory-link", kind: "directory", symlink: true },
   { name: "file-link", kind: "file", symlink: true },
 ];
+
+it("keeps Unicode spelling, stable ties and mixed folders across asynchronous sort runs", async () => {
+  const records = Array.from({ length: 1543 }, (_, i) => ({
+    ...MIXED_ENTRIES[(i * 13) % MIXED_ENTRIES.length],
+    ordinal: i,
+  }));
+  for (const sortMethod of ["default", "natural"]) {
+    for (const sortByBase of [true, false]) {
+      for (const sortByExtension of [true, false]) {
+        for (const sortFoldersBeforeFiles of [true, false]) {
+          const policy = { sortMethod, sortByBase, sortByExtension, sortFoldersBeforeFiles };
+          const expected = sortEntries(records.slice(), policy);
+          const actual = await sortEntriesAsync(records.slice(), policy, () => true);
+          assert.equal(actual.length, records.length);
+          assert.ok(
+            actual.every((entry, i) => entry === expected[i]),
+            JSON.stringify(policy),
+          );
+        }
+      }
+    }
+  }
+});
 
 function referenceNames(entries, { sortMethod, sortByBase, foldersFirst }) {
   const compare =

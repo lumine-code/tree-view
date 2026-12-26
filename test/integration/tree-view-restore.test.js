@@ -5,6 +5,7 @@ const os = require("os");
 const path = require("path");
 const Directory = require("../../lib/directory");
 const TreeView = require("../../lib/tree-view");
+const TreeRowWindow = require("../../lib/tree-row-window");
 
 describe("TreeView restoring expanded descendants", () => {
   let originalProjectPaths;
@@ -302,6 +303,114 @@ describe("TreeView restoring expanded descendants", () => {
     await restoring;
     assert.equal(treeView.rootsLoadingView.hidden, true);
   });
+
+  it("keeps keyboard selection away from unvalidated rows while replacing roots", async (t) => {
+    await attachLoadedTree(t);
+    const read = gate();
+    holdDirectoryLoads(t, new Map([[otherProjectPath, [read]]]));
+    const target = path.join(otherProjectPath, "other.txt");
+    lumine.project.setPaths([otherProjectPath]);
+    const replacement = track(
+      treeView.updateRoots(
+        { [otherProjectPath]: { isExpanded: true } },
+        { selectedPaths: [target], focusedPath: target },
+      ),
+    );
+    await conditionPromise(() => read.started);
+    assert.ok(treeView.previousRows?.inert);
+    for (const command of [
+      "core:move-down",
+      "core:select-up",
+      "core:move-to-bottom",
+      "core:select-all",
+    ]) {
+      await lumine.commands.dispatch(treeView.element, command);
+      assert.deepEqual(treeView.getSelectedEntries(), []);
+    }
+    read.resolve();
+    await replacement;
+    assert.equal(treeView.selectedEntry()?.getPath(), target);
+    await lumine.commands.dispatch(treeView.element, "core:move-up");
+    assert.equal(treeView.selectedEntry()?.getPath(), otherProjectPath);
+  });
+
+  for (const cancel of [false, true]) {
+    it(`${cancel ? "discards" : "publishes"} the exact offscreen width together with a wide directory`, async (t) => {
+      await attachLoadedTree(t);
+      await expand(fullPath("A"));
+      const directory = fullPath("A/closed");
+      const parent = treeView.treeEntryForPath(directory);
+      const oldRows = visiblePaths();
+      const oldWidth = treeView.scroller.scrollWidth;
+      const read = gate();
+      const longName = "Żółć 檔案 e\u0301 fi \u{1f4a1}".repeat(12) + ".txt";
+      const names = Array.from({ length: 1200 }, (_, i) => `file-${i}.txt`);
+      names.push(longName);
+      const stat = fs.statSync(fullPath("A/B/one.txt"));
+      const { readdir, lstat } = fs.promises;
+      t.mock.method(fs.promises, "readdir", async (target, ...args) =>
+        target === directory ? names : readdir(target, ...args),
+      );
+      t.mock.method(fs.promises, "lstat", async (target, ...args) =>
+        typeof target === "string" && path.dirname(target) === directory
+          ? stat
+          : lstat(target, ...args),
+      );
+      t.mock.method(parent.directory, "watch", async () => {});
+      const prepare = TreeRowWindow.prototype.prepareWidths;
+      t.mock.method(TreeRowWindow.prototype, "prepareWidths", async function (...args) {
+        const discard = await prepare.apply(this, args);
+        read.started = true;
+        await read.promise;
+        return discard;
+      });
+
+      treeView.selectEntry(parent);
+      const loading = track(parent.expand());
+      await conditionPromise(() => read.started);
+      assert.deepEqual(visiblePaths(), oldRows);
+      assert.equal(parent.children.length, 0);
+      assert.equal(parent.directory.entries.size, 0);
+      assert.equal(treeView.scroller.scrollWidth, oldWidth);
+      const probe = treeView.list.querySelector(".tree-view-widths");
+      assert.equal(probe.getAttribute("aria-hidden"), "true");
+      treeView.expandDirectory(false);
+      assert.equal(treeView.selectedEntry(), parent);
+      if (cancel) {
+        parent.collapse();
+        await loading;
+        assert.equal(probe.isConnected, false);
+        assert.deepEqual(visiblePaths(), oldRows);
+        assert.equal(treeView.scroller.scrollWidth, oldWidth);
+        read.resolve();
+        return;
+      }
+
+      read.resolve();
+      await loading;
+      const wide = parent.children.find((entry) => entry.name === longName);
+      assert.ok(wide);
+      assert.equal(treeView.elementForTreeEntry(wide), null);
+      const reference = document.createElement("div");
+      reference.className = "tree-view-widths";
+      const text = document.createElement("div");
+      text.style.setProperty("--tree-view-depth", wide.depth);
+      text.textContent = longName;
+      reference.appendChild(text);
+      treeView.list.appendChild(reference);
+      assert.equal(probe.getBoundingClientRect().width, reference.getBoundingClientRect().width);
+      reference.remove();
+      assert.ok(treeView.scroller.scrollWidth > oldWidth);
+      treeView.scrollToEntry(wide, false);
+      const row = treeView.elementForTreeEntry(wide);
+      assert.equal(row.fileName.textContent, longName);
+      assert.equal(row.ariaPosInSet, String(wide.positionInSet));
+      assert.equal(row.ariaSetSize, String(names.length));
+      parent.collapse();
+      assert.equal(probe.isConnected, false);
+      assert.equal(treeView.scroller.scrollWidth, oldWidth);
+    });
+  }
 
   it("offers the existing add-folders action if all project roots vanished", async (t) => {
     await attachLoadedTree(t);
