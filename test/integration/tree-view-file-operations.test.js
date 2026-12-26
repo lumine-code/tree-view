@@ -1,9 +1,8 @@
 const { describe, it, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs");
 const path = require("node:path");
-const os = require("node:os");
+const { createRoot, removeRoot, createMerge } = require("./helpers/file-operations");
 const TreeView = require("../../lib/tree-view");
 
 describe("TreeView completed file operations", () => {
@@ -12,13 +11,23 @@ describe("TreeView completed file operations", () => {
   beforeEach(() => {
     duplicateCopyNameStyle = lumine.config.get("tree-view.duplicateCopyNameStyle");
     lumine.config.set("tree-view.duplicateCopyNameStyle", "windows");
-    temporaryPath = fs.mkdtempSync(path.join(os.tmpdir(), "tree-view-operation-"));
+    temporaryPath = createRoot("tree-view-operation-");
   });
 
   afterEach(() => {
     lumine.config.set("tree-view.duplicateCopyNameStyle", duplicateCopyNameStyle);
-    fs.rmSync(temporaryPath, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    removeRoot(temporaryPath);
   });
+
+  function directoryMovePaths() {
+    const sourcePath = path.join(temporaryPath, "source");
+    const destinationDirectory = path.join(temporaryPath, "destination");
+    return {
+      sourcePath,
+      destinationDirectory,
+      destinationPath: path.join(destinationDirectory, "source"),
+    };
+  }
 
   function operationTree(t, result) {
     return Object.assign(Object.create(TreeView.prototype), {
@@ -137,21 +146,16 @@ describe("TreeView completed file operations", () => {
 
   it("does not start a worker or replace the original error when move preparation fails", async (t) => {
     const preparationError = new Error("preparation failed");
-    const mockFailure2 = preparationError;
-    const complete = t.mock.fn(() => Promise.reject(mockFailure2));
-    const beginFileMoveResult2 = {
+    const complete = t.mock.fn(() => Promise.reject(preparationError));
+    t.mock.method(lumine.workspace, "beginFileMove", () => ({
       ready: Promise.reject(preparationError),
       complete,
-    };
-    t.mock.method(lumine.workspace, "beginFileMove", () => beginFileMoveResult2);
+    }));
     const treeView = operationTree(t);
 
     await assert.rejects(
       treeView.runFileMove("source.txt", "destination.txt"),
-      (
-        (expected) => (error) =>
-          isDeepStrictEqual(error, expected)
-      )(preparationError),
+      (error) => error === preparationError,
     );
 
     assert.equal(treeView.fileOperationProcess.run.mock.callCount(), 0);
@@ -161,9 +165,7 @@ describe("TreeView completed file operations", () => {
   });
 
   it("notifies partial disk changes and retains both failures when move reconciliation also fails", async (t) => {
-    const sourcePath = path.join(temporaryPath, "source");
-    const destinationDirectory = path.join(temporaryPath, "destination");
-    const destinationPath = path.join(destinationDirectory, "source");
+    const { sourcePath, destinationDirectory, destinationPath } = directoryMovePaths();
     const sourceChild = path.join(sourcePath, "moved.txt");
     const destinationChild = path.join(destinationPath, "moved.txt");
     const retainedCopy = path.join(destinationPath, "retained-copy.txt");
@@ -181,13 +183,11 @@ describe("TreeView completed file operations", () => {
       cleanupPath: retainedCopy,
     });
     const completionError = new Error("reconciliation failed");
-    const mockFailure3 = completionError;
-    const complete = t.mock.fn(() => Promise.reject(mockFailure3));
-    const beginFileMoveResult3 = {
+    const complete = t.mock.fn(() => Promise.reject(completionError));
+    t.mock.method(lumine.workspace, "beginFileMove", () => ({
       ready: Promise.resolve(),
       complete,
-    };
-    t.mock.method(lumine.workspace, "beginFileMove", () => beginFileMoveResult3);
+    }));
     const treeView = operationTree(t);
     treeView.fileOperationProcess.run.mock.mockImplementation(() => {
       fs.mkdirSync(destinationPath);
@@ -270,9 +270,12 @@ describe("TreeView completed file operations", () => {
     const secondPath = path.join(secondDirectory, "same.txt");
     fs.writeFileSync(firstPath, "first");
     fs.writeFileSync(secondPath, "second");
-    let release;
-    const mockResult4 = new Promise((resolve) => (release = resolve));
-    const will = t.mock.fn(() => mockResult4);
+    const approval = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const will = t.mock.fn(() => {
+      started.resolve();
+      return approval.promise;
+    });
     const did = t.mock.fn(async () => {});
     const treeView = operationTree(t, { copied: true });
     treeView.fileOperationEvents = { will, did };
@@ -283,24 +286,23 @@ describe("TreeView completed file operations", () => {
       "copy",
       destinationDirectory,
     );
-    await Promise.resolve();
-
-    assert.equal(will.mock.callCount(), 1);
-    assert.deepEqual(will.mock.calls.at(-1).arguments[1].paths, [
+    const expectedPaths = [
       path.join(destinationDirectory, "same.txt"),
       path.join(destinationDirectory, "same - Copy.txt"),
-    ]);
-    assert.equal(treeView.fileOperationProcess.run.mock.callCount(), 0);
-
-    release(true);
-    await copying;
+    ];
+    try {
+      await Promise.race([started.promise, copying]);
+      assert.equal(will.mock.callCount(), 1);
+      assert.deepEqual(will.mock.calls.at(-1).arguments[1].paths, expectedPaths);
+      assert.equal(treeView.fileOperationProcess.run.mock.callCount(), 0);
+    } finally {
+      approval.resolve(true);
+      await copying;
+    }
 
     assert.equal(treeView.fileOperationProcess.run.mock.callCount(), 2);
     assert.equal(did.mock.callCount(), 1);
-    assert.deepEqual(did.mock.calls.at(-1).arguments[1].paths, [
-      path.join(destinationDirectory, "same.txt"),
-      path.join(destinationDirectory, "same - Copy.txt"),
-    ]);
+    assert.deepEqual(did.mock.calls.at(-1).arguments[1].paths, expectedPaths);
   });
 
   it("does not enqueue any copy when a batch preflight vetoes it", async (t) => {
@@ -412,18 +414,9 @@ describe("TreeView completed file operations", () => {
   });
 
   it("preflights and reports the same concrete renames for a full directory merge", async (t) => {
-    const sourcePath = path.join(temporaryPath, "source");
-    const destinationDirectory = path.join(temporaryPath, "destination");
-    const destinationPath = path.join(destinationDirectory, "source");
-    const sourceChildPath = path.join(sourcePath, "existing", "child.txt");
-    const destinationChildPath = path.join(destinationPath, "existing", "child.txt");
-    const sourceSubtreePath = path.join(sourcePath, "subtree");
-    const destinationSubtreePath = path.join(destinationPath, "subtree");
-    fs.mkdirSync(path.dirname(sourceChildPath), { recursive: true });
-    fs.mkdirSync(path.dirname(destinationChildPath), { recursive: true });
-    fs.mkdirSync(sourceSubtreePath);
-    fs.writeFileSync(sourceChildPath, "child");
-    fs.writeFileSync(path.join(sourceSubtreePath, "nested.txt"), "nested");
+    const { sourcePath, destinationDirectory, destinationPath } = directoryMovePaths();
+    const { sourceChildPath, destinationChildPath, sourceSubtreePath, destinationSubtreePath } =
+      createMerge(sourcePath, destinationPath);
     const treeView = operationTree(t);
     t.mock.method(treeView, "resolveFileOperationConflict", async () => "replace");
     treeView.fileOperationProcess.run.mock.mockImplementation(
@@ -456,9 +449,7 @@ describe("TreeView completed file operations", () => {
   });
 
   it("does not start or mutate a directory merge when any conflict is cancelled", async (t) => {
-    const sourcePath = path.join(temporaryPath, "source");
-    const destinationDirectory = path.join(temporaryPath, "destination");
-    const destinationPath = path.join(destinationDirectory, "source");
+    const { sourcePath, destinationDirectory, destinationPath } = directoryMovePaths();
     fs.mkdirSync(sourcePath);
     fs.mkdirSync(destinationPath, { recursive: true });
     for (const name of ["a-conflict.txt", "b-fresh.txt", "z-conflict.txt"]) {
@@ -509,9 +500,7 @@ describe("TreeView completed file operations", () => {
   });
 
   it("excludes skipped conflicts from the preflight and completed rename payloads", async (t) => {
-    const sourcePath = path.join(temporaryPath, "source");
-    const destinationDirectory = path.join(temporaryPath, "destination");
-    const destinationPath = path.join(destinationDirectory, "source");
+    const { sourcePath, destinationDirectory, destinationPath } = directoryMovePaths();
     const sourceFreshPath = path.join(sourcePath, "fresh.txt");
     const destinationFreshPath = path.join(destinationPath, "fresh.txt");
     const sourceConflictPath = path.join(sourcePath, "conflict.txt");
@@ -576,15 +565,14 @@ describe("TreeView completed file operations", () => {
       did: t.mock.fn(async () => {}),
     };
 
-    let releaseChild, childStarted;
-    const childReady = new Promise((resolve) => (releaseChild = resolve));
-    const firstTransaction = new Promise((resolve) => (childStarted = resolve));
+    const childReady = Promise.withResolvers();
+    const firstTransaction = Promise.withResolvers();
     const completed = [];
     t.mock.method(lumine.workspace, "beginFileMove", (renames) => {
       const isChild = renames[0].oldPath === childPath;
-      if (isChild) childStarted();
+      if (isChild) firstTransaction.resolve();
       return {
-        ready: isChild ? childReady : Promise.resolve(),
+        ready: isChild ? childReady.promise : Promise.resolve(),
         complete: async () => completed.push(renames[0].oldPath),
       };
     });
@@ -594,14 +582,14 @@ describe("TreeView completed file operations", () => {
       "cut",
       destinationDirectory,
     );
-    await firstTransaction;
     try {
+      await Promise.race([firstTransaction.promise, moving]);
       assert.equal(lumine.workspace.beginFileMove.mock.callCount(), 1);
       assert.equal(treeView.fileOperationProcess.run.mock.callCount(), 0);
     } finally {
-      releaseChild();
+      childReady.resolve();
+      await moving;
     }
-    await moving;
 
     const expectedFiles = [
       {

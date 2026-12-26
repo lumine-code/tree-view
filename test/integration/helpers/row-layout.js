@@ -46,7 +46,7 @@ function layout(treeView, roots, regularHeight = 24, rootHeight = 32) {
   treeView.rowTops = tops;
 }
 
-function stickyHarness() {
+function stickyHarness(t) {
   const treeView = Object.create(TreeView.prototype);
   treeView.element = document.createElement("div");
   treeView.stickyHeaderUpdateFrame = new AnimationFrame();
@@ -59,7 +59,46 @@ function stickyHarness() {
   treeView.list = document.createElement("ol");
   treeView.list.style.width = "300px";
   treeView.selectedEntries = new Set();
+  t.after(() => {
+    treeView.stickyHeaderUpdateFrame.cancel();
+    if (treeView.stickyHeaderList) treeView.clearStickyHeaderViews();
+    if (treeView.rowViews) treeView.destroyRowViews();
+  });
   return treeView;
 }
 
-module.exports = { item, entry, layout, stickyHarness };
+function stickyOverlay(t) {
+  const treeView = stickyHarness(t);
+  treeView.stickyHeaderLayer = document.createElement("div");
+  treeView.stickyHeaderList = document.createElement("ol");
+  treeView.stickyHeaderLayer.appendChild(treeView.stickyHeaderList);
+  treeView.stickyHeaderEntries = [];
+  return treeView;
+}
+
+function twoProjectRoots(t) {
+  const treeView = stickyHarness(t);
+  const first = entry(treeView, "first", "directory", null, { projectRoot: true });
+  entry(treeView, "one.js", "file", first);
+  const second = entry(treeView, "second", "directory", null, { projectRoot: true });
+  entry(treeView, "two.js", "file", second);
+  layout(treeView, [first, second]);
+  return { treeView, second };
+}
+
+function sourceFolder(t) {
+  const treeView = stickyHarness(t);
+  const root = entry(treeView, "root", "directory", null, { projectRoot: true });
+  const source = entry(treeView, "source", "directory", root);
+  return { treeView, root, source };
+}
+
+module.exports = {
+  item,
+  entry,
+  layout,
+  stickyHarness,
+  stickyOverlay,
+  twoProjectRoots,
+  sourceFolder,
+};

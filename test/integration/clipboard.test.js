@@ -107,9 +107,7 @@ describe("TreeView clipboard data", () => {
         newPath,
       })),
       copyPlans: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })(
+        globalThis.mockResult.value(
           new Promise((resolve) => {
             resolveBatch = resolve;
           }),

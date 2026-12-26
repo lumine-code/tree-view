@@ -43,11 +43,7 @@ describe("TreeView Git decorations during a file move", () => {
       },
       isPathIgnoredCached: (file) => status.get(file) === "ignored",
       onDidChangeStatusPaths: (callback) => events.on("changed", callback),
-      refreshStatusSnapshot: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })(refresh.promise),
-      ),
+      refreshStatusSnapshot: t.mock.fn(globalThis.mockResult.value(refresh.promise)),
       scheduleStatusSnapshotRefresh: t.mock.fn(),
       reportBackgroundSnapshotError: t.mock.fn(),
     };
@@ -261,10 +257,7 @@ describe("TreeView Git decorations during a file move", () => {
     const second = Promise.withResolvers();
     await openTree(t, "ignored");
     repository.refreshStatusSnapshot.mock.mockImplementation(
-      (
-        (values) => () =>
-          values.shift()
-      )([refresh.promise, second.promise]),
+      globalThis.mockResult.sequence([refresh.promise, second.promise]),
     );
     const directory = tree.roots[0].directory;
     await tree.runFileMove(source, destination);

@@ -1,8 +1,7 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
-const os = require("os");
+const { createRoot, removeRoot, sourceFile } = require("./helpers/file-operations");
 const path = require("path");
 const FileOperationProcess = require("../../lib/file-operation-process");
 
@@ -11,21 +10,33 @@ describe("TreeView file operation process", () => {
   let operations;
 
   beforeEach(() => {
-    rootPath = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tree-view-operation-")));
+    operations = null;
+    rootPath = createRoot("tree-view-operation-");
   });
 
   afterEach(async () => {
-    await operations?.destroy();
-    await lumine.fileWatchClient.settlePendingTeardown();
-    fs.rmSync(rootPath, { recursive: true, force: true });
+    try {
+      await operations?.destroy();
+    } finally {
+      try {
+        await lumine.fileWatchClient.settlePendingTeardown();
+      } finally {
+        removeRoot(rootPath);
+      }
+    }
   });
 
-  it("copies and moves queued files outside the renderer", async () => {
+  function binarySource(megabytes = 1) {
     const sourcePath = path.join(rootPath, "source.bin");
+    const contents = Buffer.alloc(megabytes * 1024 * 1024, 7);
+    fs.writeFileSync(sourcePath, contents);
+    return { sourcePath, contents };
+  }
+
+  it("copies and moves queued files outside the renderer", async () => {
+    const { sourcePath, contents } = binarySource();
     const copyPath = path.join(rootPath, "copy.bin");
     const movedPath = path.join(rootPath, "moved.bin");
-    const contents = Buffer.alloc(1024 * 1024, 7);
-    fs.writeFileSync(sourcePath, contents);
 
     const phases = [];
     operations = new FileOperationProcess({
@@ -54,9 +65,9 @@ describe("TreeView file operation process", () => {
   });
 
   it("cancels an active copy and removes its partial destination", async () => {
-    const sourcePath = path.join(rootPath, "source.bin");
+    const { sourcePath } = binarySource();
     const copyPath = path.join(rootPath, "copy.bin");
-    fs.writeFileSync(sourcePath, Buffer.alloc(1024 * 1024, 7));
+
     operations = new FileOperationProcess();
 
     const copyPromise = operations.run("copy", sourcePath, copyPath);
@@ -68,10 +79,9 @@ describe("TreeView file operation process", () => {
   });
 
   it("waits for active worker cleanup before finishing destruction", async () => {
-    const sourcePath = path.join(rootPath, "source.bin");
+    const { sourcePath, contents } = binarySource(4);
     const copyPath = path.join(rootPath, "copy.bin");
-    const contents = Buffer.alloc(4 * 1024 * 1024, 7);
-    fs.writeFileSync(sourcePath, contents);
+
     operations = new FileOperationProcess();
 
     const copying = operations.run("copy", sourcePath, copyPath);
@@ -89,10 +99,10 @@ describe("TreeView file operation process", () => {
   });
 
   it("removes a queued operation without starting it", async (t) => {
-    const sourcePath = path.join(rootPath, "source.bin");
+    const { sourcePath } = binarySource();
     const firstCopyPath = path.join(rootPath, "first.bin");
     const queuedCopyPath = path.join(rootPath, "queued.bin");
-    fs.writeFileSync(sourcePath, Buffer.alloc(1024 * 1024, 7));
+
     operations = new FileOperationProcess();
 
     const firstCopy = operations.run("copy", sourcePath, firstCopyPath);
@@ -112,10 +122,10 @@ describe("TreeView file operation process", () => {
   });
 
   it("pauses before starting the next queued operation and resumes it later", async (t) => {
-    const sourcePath = path.join(rootPath, "source.bin");
+    const { sourcePath } = binarySource();
     const firstCopyPath = path.join(rootPath, "first.bin");
     const secondCopyPath = path.join(rootPath, "second.bin");
-    fs.writeFileSync(sourcePath, Buffer.alloc(1024 * 1024, 7));
+
     operations = new FileOperationProcess();
 
     const firstCopy = operations.run("copy", sourcePath, firstCopyPath);
@@ -149,10 +159,10 @@ describe("TreeView file operation process", () => {
   });
 
   it("clears queued operations without cancelling the running one", async () => {
-    const sourcePath = path.join(rootPath, "source.bin");
+    const { sourcePath } = binarySource();
     const runningCopyPath = path.join(rootPath, "running.bin");
     const queuedCopyPath = path.join(rootPath, "queued.bin");
-    fs.writeFileSync(sourcePath, Buffer.alloc(1024 * 1024, 7));
+
     operations = new FileOperationProcess();
 
     const runningCopy = operations.run("copy", sourcePath, runningCopyPath);
@@ -202,9 +212,7 @@ describe("TreeView file operation process", () => {
   });
 
   it("does not replace a destination that changed while the conflict dialog was open", async () => {
-    const sourcePath = path.join(rootPath, "source.txt");
-    const destinationPath = path.join(rootPath, "destination.txt");
-    fs.writeFileSync(sourcePath, "source");
+    const { sourcePath, destinationPath } = sourceFile(rootPath);
     fs.writeFileSync(destinationPath, "old");
     operations = new FileOperationProcess({
       onConflict() {
@@ -226,9 +234,7 @@ describe("TreeView file operation process", () => {
   });
 
   it("does not move a source that changed while the conflict dialog was open", async () => {
-    const sourcePath = path.join(rootPath, "source.txt");
-    const destinationPath = path.join(rootPath, "destination.txt");
-    fs.writeFileSync(sourcePath, "source");
+    const { sourcePath, destinationPath } = sourceFile(rootPath);
     fs.writeFileSync(destinationPath, "destination");
     operations = new FileOperationProcess({
       onConflict() {
@@ -250,9 +256,7 @@ describe("TreeView file operation process", () => {
   });
 
   it("treats distinct hardlinks as a conflict rather than a completed rename", async (t) => {
-    const sourcePath = path.join(rootPath, "source.txt");
-    const destinationPath = path.join(rootPath, "destination.txt");
-    fs.writeFileSync(sourcePath, "shared");
+    const { sourcePath, destinationPath } = sourceFile(rootPath, "shared");
     fs.linkSync(sourcePath, destinationPath);
     const onConflict = t.mock.fn(() => "skip");
     operations = new FileOperationProcess({ onConflict });
@@ -360,8 +364,9 @@ describe("TreeView file operation process", () => {
     let moving, opening;
     try {
       const editor = await workspace.open(original);
+      editors.push(editor);
       const untouched = await workspace.open(retained);
-      editors.push(editor, untouched);
+      editors.push(untouched);
       await Promise.all(editors.map((item) => item.getBuffer().getFileWatchStartPromise()));
       editor.setText("unsaved moved text");
       untouched.setText("unsaved retained text");
@@ -392,13 +397,7 @@ describe("TreeView file operation process", () => {
       assert.equal(openCompleted.mock.callCount(), 0);
 
       returnWorkerResult.resolve();
-      await assert.rejects(
-        moving,
-        (
-          (expected) => (error) =>
-            isDeepStrictEqual(error, expected)
-        )(failure),
-      );
+      await assert.rejects(moving, (error) => error === failure);
       const reopened = await opening;
       if (reopened && reopened !== editor) editors.push(reopened);
       assert.equal(reopened, editor);

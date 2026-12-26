@@ -1,7 +1,13 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
-const os = require("os");
+const {
+  createRoot,
+  removeRoot,
+  sourceFile,
+  sourceDirectory,
+  createMerge,
+} = require("./helpers/file-operations");
 const path = require("path");
 const {
   copyPath,
@@ -15,18 +21,15 @@ describe("TreeView file operation worker results", () => {
   let rootPath;
 
   beforeEach(() => {
-    rootPath = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tree-view-worker-")));
+    rootPath = createRoot("tree-view-worker-");
   });
 
   afterEach(() => {
-    fs.rmSync(rootPath, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    removeRoot(rootPath);
   });
 
   it("reports the destination root actually left by a copy", async (t) => {
-    const sourcePath = path.join(rootPath, "source");
-    const destinationPath = path.join(rootPath, "destination");
-    fs.mkdirSync(sourcePath);
-    fs.writeFileSync(path.join(sourcePath, "file.txt"), "contents");
+    const { sourcePath, destinationPath } = sourceDirectory(rootPath, { "file.txt": "contents" });
     const cp = fs.promises.cp.bind(fs.promises);
     let entriesDuringCopy;
     t.mock.method(fs.promises, "cp", async (...args) => {
@@ -50,10 +53,7 @@ describe("TreeView file operation worker results", () => {
   });
 
   it("keeps relative links pointing within the copied directory", async () => {
-    const sourcePath = path.join(rootPath, "source");
-    const destinationPath = path.join(rootPath, "destination");
-    fs.mkdirSync(sourcePath);
-    fs.writeFileSync(path.join(sourcePath, "file.txt"), "source");
+    const { sourcePath, destinationPath } = sourceDirectory(rootPath);
     fs.symlinkSync("file.txt", path.join(sourcePath, "link"), "file");
 
     await copyPath(sourcePath, destinationPath, 1);
@@ -91,33 +91,20 @@ describe("TreeView file operation worker results", () => {
   });
 
   it("cleans a partial destination and reports no creation when copying fails", async (t) => {
-    const sourcePath = path.join(rootPath, "source");
-    const destinationPath = path.join(rootPath, "destination");
-    fs.mkdirSync(sourcePath);
-    fs.writeFileSync(path.join(sourcePath, "file.txt"), "source");
+    const { sourcePath, destinationPath } = sourceDirectory(rootPath);
     const failure = new Error("copy failed");
     t.mock.method(fs.promises, "cp", async (_sourcePath, copiedPath) => {
       fs.writeFileSync(copiedPath, "partial");
       throw failure;
     });
 
-    let resultError;
-    try {
-      await copyPath(sourcePath, destinationPath, 2);
-    } catch (error) {
-      resultError = error;
-    }
-
-    assert.equal(resultError, failure);
-    assert.deepEqual(resultError.creates, []);
+    await assert.rejects(copyPath(sourcePath, destinationPath, 2), (error) => error === failure);
+    assert.deepEqual(failure.creates, []);
     assert.equal(fs.existsSync(destinationPath), false);
   });
 
   it("reports a partial destination that an error cleanup could not remove", async (t) => {
-    const sourcePath = path.join(rootPath, "source");
-    const destinationPath = path.join(rootPath, "destination");
-    fs.mkdirSync(sourcePath);
-    fs.writeFileSync(path.join(sourcePath, "file.txt"), "source");
+    const { sourcePath, destinationPath } = sourceDirectory(rootPath);
     const failure = new Error("copy failed");
     t.mock.method(fs.promises, "cp", async (_sourcePath, copiedPath) => {
       fs.writeFileSync(copiedPath, "partial");
@@ -127,25 +114,15 @@ describe("TreeView file operation worker results", () => {
       throw new Error("cleanup failed");
     });
 
-    let resultError;
-    try {
-      await copyPath(sourcePath, destinationPath, 3);
-    } catch (error) {
-      resultError = error;
-    }
-
-    assert.equal(resultError, failure);
-    assert.equal(resultError.partial, true);
-    assert.deepEqual(resultError.creates, []);
-    assert.equal(resultError.cleanupPath, destinationPath);
-    assert.equal(fs.existsSync(resultError.cleanupPath), true);
+    await assert.rejects(copyPath(sourcePath, destinationPath, 3), (error) => error === failure);
+    assert.equal(failure.partial, true);
+    assert.deepEqual(failure.creates, []);
+    assert.equal(failure.cleanupPath, destinationPath);
+    assert.equal(fs.existsSync(failure.cleanupPath), true);
   });
 
   it("does not remove a destination that wins the copy race", async (t) => {
-    const sourcePath = path.join(rootPath, "source");
-    const destinationPath = path.join(rootPath, "destination");
-    fs.mkdirSync(sourcePath);
-    fs.writeFileSync(path.join(sourcePath, "file.txt"), "source");
+    const { sourcePath, destinationPath } = sourceDirectory(rootPath);
     const failure = new Error("copy failed");
     t.mock.method(fs.promises, "cp", async (_sourcePath, copiedPath) => {
       fs.writeFileSync(copiedPath, "partial");
@@ -155,22 +132,13 @@ describe("TreeView file operation worker results", () => {
       throw failure;
     });
 
-    let resultError;
-    try {
-      await copyPath(sourcePath, destinationPath, 4);
-    } catch (error) {
-      resultError = error;
-    }
-
-    assert.equal(resultError, failure);
-    assert.deepEqual(resultError.creates, []);
+    await assert.rejects(copyPath(sourcePath, destinationPath, 4), (error) => error === failure);
+    assert.deepEqual(failure.creates, []);
     assert.equal(fs.readFileSync(path.join(destinationPath, "external.txt"), "utf8"), "external");
   });
 
   it("does not replace a destination that wins the file creation race", async (t) => {
-    const sourcePath = path.join(rootPath, "source.txt");
-    const destinationPath = path.join(rootPath, "destination.txt");
-    fs.writeFileSync(sourcePath, "source");
+    const { sourcePath, destinationPath } = sourceFile(rootPath);
     const open = fs.promises.open.bind(fs.promises);
     t.mock.method(fs.promises, "open", async (openedPath, flags, mode) => {
       if (openedPath === destinationPath) fs.writeFileSync(destinationPath, "external");
@@ -187,9 +155,7 @@ describe("TreeView file operation worker results", () => {
   });
 
   it("copies a file directly to its destination", async () => {
-    const sourcePath = path.join(rootPath, "source.txt");
-    const destinationPath = path.join(rootPath, "destination.txt");
-    fs.writeFileSync(sourcePath, "source");
+    const { sourcePath, destinationPath } = sourceFile(rootPath);
 
     assert.deepEqual(await copyPath(sourcePath, destinationPath, 6), {
       copied: true,
@@ -199,9 +165,7 @@ describe("TreeView file operation worker results", () => {
   });
 
   it("reports a fresh root rename", async () => {
-    const sourcePath = path.join(rootPath, "source.txt");
-    const destinationPath = path.join(rootPath, "destination.txt");
-    fs.writeFileSync(sourcePath, "source");
+    const { sourcePath, destinationPath } = sourceFile(rootPath);
 
     assert.deepEqual(await movePath(sourcePath, destinationPath, 7, rootPath), {
       moved: true,
@@ -253,11 +217,10 @@ describe("TreeView file operation worker results", () => {
   });
 
   it("keeps a complete EXDEV copy and reports concrete renames when source cleanup fails", async (t) => {
-    const sourcePath = path.join(rootPath, "source");
-    const destinationPath = path.join(rootPath, "destination");
-    fs.mkdirSync(sourcePath);
-    fs.writeFileSync(path.join(sourcePath, "first.txt"), "first");
-    fs.writeFileSync(path.join(sourcePath, "second.txt"), "second");
+    const { sourcePath, destinationPath } = sourceDirectory(rootPath, {
+      "first.txt": "first",
+      "second.txt": "second",
+    });
     forceCrossDeviceMove(t, sourcePath, destinationPath);
     const unlink = fs.promises.unlink.bind(fs.promises);
     t.mock.method(fs.promises, "unlink", async (targetPath) => {
@@ -285,10 +248,7 @@ describe("TreeView file operation worker results", () => {
   });
 
   it("keeps the source when its EXDEV destination changes during copying", async (t) => {
-    const sourcePath = path.join(rootPath, "source");
-    const destinationPath = path.join(rootPath, "destination");
-    fs.mkdirSync(sourcePath);
-    fs.writeFileSync(path.join(sourcePath, "file.txt"), "source");
+    const { sourcePath, destinationPath } = sourceDirectory(rootPath);
     forceCrossDeviceMove(t, sourcePath, destinationPath);
     const cp = fs.promises.cp.bind(fs.promises);
     t.mock.method(fs.promises, "cp", async (from, to, options) => {
@@ -307,10 +267,7 @@ describe("TreeView file operation worker results", () => {
   });
 
   it("keeps both versions when the EXDEV source changes while copying", async (t) => {
-    const sourcePath = path.join(rootPath, "source");
-    const destinationPath = path.join(rootPath, "destination");
-    fs.mkdirSync(sourcePath);
-    fs.writeFileSync(path.join(sourcePath, "file.txt"), "original");
+    const { sourcePath, destinationPath } = sourceDirectory(rootPath, { "file.txt": "original" });
     forceCrossDeviceMove(t, sourcePath, destinationPath);
     const cp = fs.promises.cp.bind(fs.promises);
     t.mock.method(fs.promises, "cp", async (from, to, options) => {
@@ -333,11 +290,10 @@ describe("TreeView file operation worker results", () => {
   });
 
   it("preserves an EXDEV source edited after cleanup has begun", async (t) => {
-    const sourcePath = path.join(rootPath, "source");
-    const destinationPath = path.join(rootPath, "destination");
-    fs.mkdirSync(sourcePath);
-    fs.writeFileSync(path.join(sourcePath, "first.txt"), "first");
-    fs.writeFileSync(path.join(sourcePath, "second.txt"), "second");
+    const { sourcePath, destinationPath } = sourceDirectory(rootPath, {
+      "first.txt": "first",
+      "second.txt": "second",
+    });
     forceCrossDeviceMove(t, sourcePath, destinationPath);
     const unlink = fs.promises.unlink.bind(fs.promises);
     t.mock.method(fs.promises, "unlink", async (targetPath) => {
@@ -360,10 +316,7 @@ describe("TreeView file operation worker results", () => {
   });
 
   it("cancels an EXDEV move after copying while keeping the original source", async (t) => {
-    const sourcePath = path.join(rootPath, "source");
-    const destinationPath = path.join(rootPath, "destination");
-    fs.mkdirSync(sourcePath);
-    fs.writeFileSync(path.join(sourcePath, "file.txt"), "contents");
+    const { sourcePath, destinationPath } = sourceDirectory(rootPath, { "file.txt": "contents" });
     forceCrossDeviceMove(t, sourcePath, destinationPath);
     const cp = fs.promises.cp.bind(fs.promises);
     t.mock.method(fs.promises, "cp", async (from, to, options) => {
@@ -383,10 +336,7 @@ describe("TreeView file operation worker results", () => {
   });
 
   it("preserves edits at the visible EXDEV destination when the move is cancelled", async (t) => {
-    const sourcePath = path.join(rootPath, "source");
-    const destinationPath = path.join(rootPath, "destination");
-    fs.mkdirSync(sourcePath);
-    fs.writeFileSync(path.join(sourcePath, "file.txt"), "original");
+    const { sourcePath, destinationPath } = sourceDirectory(rootPath, { "file.txt": "original" });
     forceCrossDeviceMove(t, sourcePath, destinationPath);
     const cp = fs.promises.cp.bind(fs.promises);
     t.mock.method(fs.promises, "cp", async (from, to, options) => {
@@ -412,21 +362,11 @@ describe("TreeView file operation worker results", () => {
   });
 
   it("restores a replaced destination when an EXDEV move is cancelled", async (t) => {
-    const sourcePath = path.join(rootPath, "source.txt");
-    const destinationPath = path.join(rootPath, "destination.txt");
-    fs.writeFileSync(sourcePath, "source");
+    const { sourcePath, destinationPath } = sourceFile(rootPath);
     fs.writeFileSync(destinationPath, "destination");
     const sourceStat = fs.lstatSync(sourcePath);
     const destinationStat = fs.lstatSync(destinationPath);
-    const rename = fs.promises.rename.bind(fs.promises);
-    t.mock.method(fs.promises, "rename", async (oldPath, newPath) => {
-      if (oldPath === sourcePath && newPath === destinationPath) {
-        const error = new Error("cross-device");
-        error.code = "EXDEV";
-        throw error;
-      }
-      return rename(oldPath, newPath);
-    });
+    forceCrossDeviceMove(t, sourcePath, destinationPath);
     setJobCancelled(10);
 
     let result;
@@ -454,15 +394,8 @@ describe("TreeView file operation worker results", () => {
   it("reports only the child and subtree roots physically moved by a directory merge", async () => {
     const sourcePath = path.join(rootPath, "source");
     const destinationPath = path.join(rootPath, "destination");
-    const sourceExistingPath = path.join(sourcePath, "existing", "child.txt");
-    const destinationExistingPath = path.join(destinationPath, "existing", "child.txt");
-    const sourceSubtreePath = path.join(sourcePath, "subtree");
-    const destinationSubtreePath = path.join(destinationPath, "subtree");
-    fs.mkdirSync(path.dirname(sourceExistingPath), { recursive: true });
-    fs.mkdirSync(path.dirname(destinationExistingPath), { recursive: true });
-    fs.mkdirSync(sourceSubtreePath);
-    fs.writeFileSync(sourceExistingPath, "child");
-    fs.writeFileSync(path.join(sourceSubtreePath, "nested.txt"), "nested");
+    const { sourceChildPath, destinationChildPath, sourceSubtreePath, destinationSubtreePath } =
+      createMerge(sourcePath, destinationPath);
 
     const result = await movePath(sourcePath, destinationPath, 8, rootPath);
     result.renames.sort((left, right) => left.oldPath.localeCompare(right.oldPath));
@@ -471,8 +404,8 @@ describe("TreeView file operation worker results", () => {
       moved: true,
       renames: [
         {
-          oldPath: sourceExistingPath,
-          newPath: destinationExistingPath,
+          oldPath: sourceChildPath,
+          newPath: destinationChildPath,
           isDirectory: false,
         },
         {
@@ -488,15 +421,8 @@ describe("TreeView file operation worker results", () => {
   it("executes a prepared directory merge without discovering new decisions", async () => {
     const sourcePath = path.join(rootPath, "source");
     const destinationPath = path.join(rootPath, "destination");
-    const sourceChildPath = path.join(sourcePath, "existing", "child.txt");
-    const destinationChildPath = path.join(destinationPath, "existing", "child.txt");
-    const sourceSubtreePath = path.join(sourcePath, "subtree");
-    const destinationSubtreePath = path.join(destinationPath, "subtree");
-    fs.mkdirSync(path.dirname(sourceChildPath), { recursive: true });
-    fs.mkdirSync(path.dirname(destinationChildPath), { recursive: true });
-    fs.mkdirSync(sourceSubtreePath);
-    fs.writeFileSync(sourceChildPath, "child");
-    fs.writeFileSync(path.join(sourceSubtreePath, "nested.txt"), "nested");
+    const { sourceChildPath, destinationChildPath, sourceSubtreePath, destinationSubtreePath } =
+      createMerge(sourcePath, destinationPath);
     const snapshot = (filePath) => {
       const stat = fs.lstatSync(filePath);
       return {
@@ -568,9 +494,7 @@ describe("TreeView file operation worker results", () => {
   });
 
   it("rejects a stale prepared move before applying any action", async () => {
-    const sourcePath = path.join(rootPath, "source.txt");
-    const destinationPath = path.join(rootPath, "destination.txt");
-    fs.writeFileSync(sourcePath, "source");
+    const { sourcePath, destinationPath } = sourceFile(rootPath);
     const sourceStat = fs.lstatSync(sourcePath);
     const sourceSnapshot = {
       dev: sourceStat.dev,
@@ -601,15 +525,10 @@ describe("TreeView file operation worker results", () => {
     };
     fs.writeFileSync(destinationPath, "external");
 
-    let failure;
-    try {
-      await executeMovePlan(plan, 9);
-    } catch (error) {
-      failure = error;
-    }
-
-    assert.equal(failure.code, "ESTALE");
-    assert.deepEqual(failure.renames, undefined);
+    await assert.rejects(
+      executeMovePlan(plan, 9),
+      (error) => error.code === "ESTALE" && error.renames === undefined,
+    );
     assert.equal(fs.readFileSync(sourcePath, "utf8"), "source");
     assert.equal(fs.readFileSync(destinationPath, "utf8"), "external");
   });

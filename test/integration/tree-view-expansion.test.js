@@ -110,10 +110,7 @@ describe("TreeView asynchronous expansion generations", () => {
     const oldReady = gate();
     const newReady = gate();
     directory.expand.mock.mockImplementation(
-      (
-        (values) => () =>
-          values.shift()
-      )([oldReady.promise, newReady.promise]),
+      globalThis.mockResult.sequence([oldReady.promise, newReady.promise]),
     );
     const oldExpansion = track(treeView.expandTreeEntry(root, true));
 
@@ -124,11 +121,7 @@ describe("TreeView asynchronous expansion generations", () => {
     const newExpansion = track(treeView.expandTreeEntry(root, false));
     const freshChild = {
       kind: "directory",
-      expand: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })(Promise.resolve()),
-      ),
+      expand: t.mock.fn(globalThis.mockResult.value(Promise.resolve())),
     };
     root.children.push(freshChild);
     treeView.treeEntries.add(freshChild);
@@ -154,19 +147,11 @@ describe("TreeView asynchronous expansion generations", () => {
     const newReady = gate();
     const firstChild = {
       kind: "directory",
-      expand: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })(firstChildReady.promise),
-      ),
+      expand: t.mock.fn(globalThis.mockResult.value(firstChildReady.promise)),
     };
     const laterChild = {
       kind: "directory",
-      expand: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })(Promise.resolve()),
-      ),
+      expand: t.mock.fn(globalThis.mockResult.value(Promise.resolve())),
     };
     root.isExpanded = true;
     root.children = [firstChild, laterChild];

@@ -235,14 +235,7 @@ describe("TreeView native copy-drag modifiers", () => {
           treeEntryForPath: () => null,
           pastePaths: t.mock.fn(async () => {}),
         };
-        if (source === "os")
-          t.mock.method(
-            webUtils,
-            "getPathForFile",
-            ((value) => () => {
-              return value;
-            })(sourcePath),
-          );
+        if (source === "os") t.mock.method(webUtils, "getPathForFile", () => sourcePath);
         const descriptor = Object.getOwnPropertyDescriptor(process, "platform");
         Object.defineProperty(process, "platform", { ...descriptor, value: platform });
         try {

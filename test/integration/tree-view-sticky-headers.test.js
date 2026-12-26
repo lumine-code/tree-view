@@ -1,54 +1,42 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const TreeRowView = require("../../lib/tree-row-view");
-const { entry, layout, stickyHarness } = require("./helpers/row-layout");
+const {
+  entry,
+  layout,
+  stickyHarness,
+  stickyOverlay,
+  twoProjectRoots,
+  sourceFolder,
+} = require("./helpers/row-layout");
 
 describe("TreeView row model and sticky headers", () => {
   it("updates row heights only when the metric probes change", (t) => {
-    const treeView = stickyHarness();
+    const treeView = stickyHarness(t);
     treeView.rowMetrics = { isConnected: true };
     treeView.regularRowHeight = 24;
     treeView.rootRowHeight = 32;
-    treeView.regularRowMetricsProbe = {
-      getBoundingClientRect: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })({ height: 24 }),
-      ),
-    };
-    treeView.rootHeaderMetricsProbe = {
-      getBoundingClientRect: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })({ height: 32 }),
-      ),
-    };
-
+    const regular = { height: 24 };
+    const header = { height: 32 };
+    treeView.regularRowMetricsProbe = { getBoundingClientRect: () => regular };
+    treeView.rootHeaderMetricsProbe = { getBoundingClientRect: () => header };
     assert.equal(treeView.measureRowHeights(), false);
-
-    const mockResult2 = { height: 28 };
-    treeView.regularRowMetricsProbe.getBoundingClientRect.mock.mockImplementation(
-      () => mockResult2,
-    );
-    const mockResult3 = { height: 36 };
-    treeView.rootHeaderMetricsProbe.getBoundingClientRect.mock.mockImplementation(
-      () => mockResult3,
-    );
+    regular.height = 28;
+    header.height = 36;
     assert.equal(treeView.measureRowHeights(), true);
     assert.equal(treeView.regularRowHeight, 28);
     assert.equal(treeView.rootRowHeight, 36);
   });
 
-  it("ends a nested guide column before the ancestor's next sibling", () => {
-    const treeView = stickyHarness();
-    const root = entry(treeView, "root", "directory", null, { projectRoot: true });
-    const source = entry(treeView, "source", "directory", root);
+  it("ends a nested guide column before the ancestor's next sibling", (t) => {
+    const { treeView, root, source } = sourceFolder(t);
     entry(treeView, "nested.js", "file", source);
     entry(treeView, "sibling.js", "file", root);
     layout(treeView, [root]);
 
     const views = treeView.visibleRows.map((row) => {
       const view = new TreeRowView(treeView, row.kind);
+      t.after(() => view.destroy());
       view.bind(row);
       return view;
     });
@@ -57,13 +45,10 @@ describe("TreeView row model and sticky headers", () => {
       views.map((view) => view.indentGuides.children.length),
       [0, 1, 2, 1],
     );
-    for (const view of views) view.destroy();
   });
 
-  it("pins directories only after scrolling past the root's original position", () => {
-    const treeView = stickyHarness();
-    const root = entry(treeView, "root", "directory", null, { projectRoot: true });
-    const source = entry(treeView, "source", "directory", root);
+  it("pins directories only after scrolling past the root's original position", (t) => {
+    const { treeView, root, source } = sourceFolder(t);
     const components = entry(treeView, "components", "directory", source);
     entry(treeView, "button.js", "file", components);
     layout(treeView, [root]);
@@ -80,8 +65,8 @@ describe("TreeView row model and sticky headers", () => {
     assert.deepEqual(treeView.collectStickyHeaderEntries(), []);
   });
 
-  it("unpins a directory exactly when its final descendant leaves its sticky slot", () => {
-    const treeView = stickyHarness();
+  it("unpins a directory exactly when its final descendant leaves its sticky slot", (t) => {
+    const treeView = stickyHarness(t);
     const root = entry(treeView, "root", "directory", null, { projectRoot: true });
     const directory = entry(treeView, "source", "directory", root);
     entry(treeView, "last.js", "file", directory);
@@ -100,8 +85,8 @@ describe("TreeView row model and sticky headers", () => {
     );
   });
 
-  it("unpins a nested header whole before it would start sliding under its parent", () => {
-    const treeView = stickyHarness();
+  it("unpins a nested header whole before it would start sliding under its parent", (t) => {
+    const treeView = stickyHarness(t);
     treeView.stickyHeaderExitBehavior = "unpin";
     const root = entry(treeView, "root", "directory", null, { projectRoot: true });
     const directory = entry(treeView, "source", "directory", root);
@@ -125,8 +110,8 @@ describe("TreeView row model and sticky headers", () => {
     assert.equal(treeView.getStickyHeaderLayout().height, 32);
   });
 
-  it("unpins ending project roots whole in both sticky header modes", () => {
-    const treeView = stickyHarness();
+  it("unpins ending project roots whole in both sticky header modes", (t) => {
+    const treeView = stickyHarness(t);
     treeView.stickyHeaderExitBehavior = "unpin";
     const first = entry(treeView, "first", "directory", null, { projectRoot: true });
     entry(treeView, "last.js", "file", first);
@@ -149,11 +134,9 @@ describe("TreeView row model and sticky headers", () => {
     }
   });
 
-  it("refreshes the sticky boundary when switching exit behaviors and preserves the common prefix", () => {
-    const treeView = stickyHarness();
-    treeView.stickyHeaderLayer = document.createElement("div");
-    treeView.stickyHeaderList = document.createElement("ol");
-    treeView.stickyHeaderEntries = [];
+  it("refreshes the sticky boundary when switching exit behaviors and preserves the common prefix", (t) => {
+    const treeView = stickyOverlay(t);
+
     const root = entry(treeView, "root", "directory", null, { projectRoot: true });
     const documents = entry(treeView, "documents", "directory", root);
     entry(treeView, "a.txt", "file", documents);
@@ -180,11 +163,10 @@ describe("TreeView row model and sticky headers", () => {
     assert.deepEqual(treeView.stickyHeaderEntries, [root, documents]);
     assert.equal(treeView.stickyHeaderList.style.height, "44px");
     assert.equal(treeView.stickyHeaderList.firstElementChild, rootElement);
-    treeView.clearStickyHeaderViews();
   });
 
-  it("keeps expanded empty directories in the scrolling content in both directions", () => {
-    const treeView = stickyHarness();
+  it("keeps expanded empty directories in the scrolling content in both directions", (t) => {
+    const treeView = stickyHarness(t);
     const root = entry(treeView, "root", "directory", null, { projectRoot: true });
     const folder = entry(treeView, "bcdr", "directory", root);
     const assets = entry(treeView, "assets", "directory", folder);
@@ -209,8 +191,8 @@ describe("TreeView row model and sticky headers", () => {
     assert.deepEqual(treeView.collectStickyHeaderEntries(), [root, folder]);
   });
 
-  it("does not pin roots without visible descendants", () => {
-    const treeView = stickyHarness();
+  it("does not pin roots without visible descendants", (t) => {
+    const treeView = stickyHarness(t);
     const empty = entry(treeView, "empty", "directory", null, { projectRoot: true });
     const closed = entry(treeView, "closed", "directory", null, { projectRoot: true });
     entry(treeView, "hidden.js", "file", closed);
@@ -231,11 +213,9 @@ describe("TreeView row model and sticky headers", () => {
     }
   });
 
-  it("removes a sticky directory after its last visible child disappears", () => {
-    const treeView = stickyHarness();
-    treeView.stickyHeaderLayer = document.createElement("div");
-    treeView.stickyHeaderList = document.createElement("ol");
-    treeView.stickyHeaderEntries = [];
+  it("removes a sticky directory after its last visible child disappears", (t) => {
+    const treeView = stickyOverlay(t);
+
     const root = entry(treeView, "root", "directory", null, { projectRoot: true });
     const folder = entry(treeView, "bcdr", "directory", root);
     const assets = entry(treeView, "assets", "directory", folder);
@@ -265,15 +245,10 @@ describe("TreeView row model and sticky headers", () => {
     layout(treeView, [root]);
     treeView.renderStickyHeaderEntries(treeView.collectStickyHeaderEntries());
     assert.deepEqual(treeView.stickyHeaderEntries, [root, folder]);
-    treeView.clearStickyHeaderViews();
   });
 
-  it("pushes an ending sticky directory upward before its next sibling", () => {
-    const treeView = stickyHarness();
-    treeView.stickyHeaderLayer = document.createElement("div");
-    treeView.stickyHeaderList = document.createElement("ol");
-    treeView.stickyHeaderLayer.appendChild(treeView.stickyHeaderList);
-    treeView.stickyHeaderEntries = [];
+  it("pushes an ending sticky directory upward before its next sibling", (t) => {
+    const treeView = stickyOverlay(t);
 
     const root = entry(treeView, "root", "directory", null, { projectRoot: true });
     const directory = entry(treeView, "source", "directory", root);
@@ -303,15 +278,10 @@ describe("TreeView row model and sticky headers", () => {
     treeView.scrollPosition.top = 48;
     treeView.renderStickyHeaderEntries(treeView.collectStickyHeaderEntries());
     assert.equal(treeView.stickyHeaderList.children.length, 1);
-    treeView.clearStickyHeaderViews();
   });
 
-  it("shrinks the sticky list with a departing header instead of covering the reveal", () => {
-    const treeView = stickyHarness();
-    treeView.stickyHeaderLayer = document.createElement("div");
-    treeView.stickyHeaderList = document.createElement("ol");
-    treeView.stickyHeaderLayer.appendChild(treeView.stickyHeaderList);
-    treeView.stickyHeaderEntries = [];
+  it("shrinks the sticky list with a departing header instead of covering the reveal", (t) => {
+    const treeView = stickyOverlay(t);
 
     const root = entry(treeView, "root", "directory", null, { projectRoot: true });
     const documents = entry(treeView, "documents", "directory", root);
@@ -331,11 +301,10 @@ describe("TreeView row model and sticky headers", () => {
     // the pushed header blankets the top of the sibling row sliding in — one
     // band per simultaneously departing header.
     assert.equal(treeView.stickyHeaderList.style.height, "44px");
-    treeView.clearStickyHeaderViews();
   });
 
   it("uses the visible sticky boundary when keeping a following row in view", (t) => {
-    const treeView = stickyHarness();
+    const treeView = stickyHarness(t);
     treeView.scrollportHeight = 80;
     treeView.updateStickyHeaderOverlay = t.mock.fn();
     const root = entry(treeView, "root", "directory", null, { projectRoot: true });
@@ -353,13 +322,8 @@ describe("TreeView row model and sticky headers", () => {
     assert.equal(treeView.scrollPosition.top, 60);
   });
 
-  it("switches roots from logical row boundaries without reading layout geometry", () => {
-    const treeView = stickyHarness();
-    const first = entry(treeView, "first", "directory", null, { projectRoot: true });
-    entry(treeView, "one.js", "file", first);
-    const second = entry(treeView, "second", "directory", null, { projectRoot: true });
-    entry(treeView, "two.js", "file", second);
-    layout(treeView, [first, second]);
+  it("switches roots from logical row boundaries without reading layout geometry", (t) => {
+    const { treeView, second } = twoProjectRoots(t);
 
     treeView.scrollPosition.top = second.top;
     assert.deepEqual(treeView.collectStickyHeaderEntries(), []);
@@ -371,12 +335,9 @@ describe("TreeView row model and sticky headers", () => {
     );
   });
 
-  it("hides sticky rows at the top and when the whole tree fits in the viewport", () => {
-    const treeView = stickyHarness();
-    treeView.stickyHeaderLayer = document.createElement("div");
-    treeView.stickyHeaderList = document.createElement("ol");
-    treeView.stickyHeaderLayer.appendChild(treeView.stickyHeaderList);
-    treeView.stickyHeaderEntries = [];
+  it("hides sticky rows at the top and when the whole tree fits in the viewport", (t) => {
+    const treeView = stickyOverlay(t);
+
     treeView.contentWidth = 300;
     treeView.scrollportWidth = 300;
 
@@ -404,12 +365,9 @@ describe("TreeView row model and sticky headers", () => {
     assert.equal(treeView.stickyHeaderLayer.hidden, true);
   });
 
-  it("joins a selected sticky header to the selected list row below it", () => {
-    const treeView = stickyHarness();
-    treeView.stickyHeaderLayer = document.createElement("div");
-    treeView.stickyHeaderList = document.createElement("ol");
-    treeView.stickyHeaderLayer.appendChild(treeView.stickyHeaderList);
-    treeView.stickyHeaderEntries = [];
+  it("joins a selected sticky header to the selected list row below it", (t) => {
+    const treeView = stickyOverlay(t);
+
     treeView.contentWidth = 300;
     treeView.scrollportWidth = 300;
     treeView.scrollportHeight = 40;

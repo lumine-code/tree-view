@@ -220,11 +220,7 @@ describe("TreeView revealing created paths", () => {
     let resolve;
     const gate = new Promise((done) => (resolve = done));
     treeView.fileOperationEvents = {
-      will: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })(gate),
-      ),
+      will: t.mock.fn(() => gate),
       did: t.mock.fn(),
     };
     treeView.add(true);

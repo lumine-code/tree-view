@@ -468,10 +468,7 @@ describe("Tree View opening gestures", () => {
     const replacement = { ...viewer, element: document.createElement("div") };
     const discard = t.mock.method(viewer, "destroy");
     open.mock.mockImplementation(
-      (
-        (values) => () =>
-          values.shift()
-      )([gate.promise.then(() => viewer), replacement]),
+      globalThis.mockResult.sequence([gate.promise.then(() => viewer), replacement]),
     );
     const promote = t.mock.method(tree, "openAfterPromise");
     let preview, retry;

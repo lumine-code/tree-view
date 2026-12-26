@@ -4,14 +4,17 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { Disposable } = require("lumine");
-const File = require("../../lib/file");
-const Directory = require("../../lib/directory");
-const observer = require("../../lib/buffer-status-observer");
 
 describe("tree entries with unsaved buffers", () => {
+  let File, Directory, observer, routing;
   let root, filePath, buffer, models, repository, summary, ignored;
 
   beforeEach((t) => {
+    // Load the models and their observers from the same package generation.
+    File = require("../../lib/file");
+    Directory = require("../../lib/directory");
+    observer = require("../../lib/buffer-status-observer");
+    routing = require("../../lib/repository-status-observer");
     root = fs.mkdtempSync(path.join(os.tmpdir(), "tree-buffer-status-"));
     filePath = path.join(root, "example.txt");
     fs.writeFileSync(filePath, "original\n");
@@ -26,8 +29,7 @@ describe("tree entries with unsaved buffers", () => {
       isPathIgnoredCached: () => ignored,
       onDidChangeStatusSnapshot: () => new Disposable(),
     };
-    const getForPathResult = repository;
-    t.mock.method(lumine.repositories, "getForPath", () => getForPathResult);
+    t.mock.method(lumine.repositories, "getForPath", () => repository);
     buffer = lumine.project.bufferForPathSync(filePath);
   });
 
@@ -114,19 +116,23 @@ describe("tree entries with unsaved buffers", () => {
   });
 
   it("reclassifies an already dirty buffer when its repository appears or disappears", async () => {
-    const routing = require("../../lib/repository-status-observer");
     lumine.repositories.getForPath.mock.mockImplementation(() => null);
     const entry = file();
     const parent = directory();
     buffer.insert([0, 0], "changed");
     assert.equal(entry.status, null);
-    const mockResult = repository;
-    lumine.repositories.getForPath.mock.mockImplementation(() => mockResult);
+    lumine.repositories.getForPath.mock.mockImplementation(() => repository);
     routing.repositoriesChanged();
-    await conditionPromise(() => entry.status === "modified" && parent.status === "modified");
+    await conditionPromise(
+      () => entry.status === "modified" && parent.status === "modified",
+      "dirty entries to attach to the repository",
+    );
     lumine.repositories.getForPath.mock.mockImplementation(() => null);
     routing.repositoriesChanged();
-    await conditionPromise(() => entry.status === null && parent.status === null);
+    await conditionPromise(
+      () => entry.status === null && parent.status === null,
+      "dirty entries to detach from the repository",
+    );
   });
 
   for (const status of ["added", "conflicted", "ignored"]) {

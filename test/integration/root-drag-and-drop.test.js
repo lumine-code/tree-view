@@ -173,7 +173,7 @@ describe("project-root drag and drop", () => {
     assert.equal(commit.mock.callCount(), 0);
   });
 
-  it("inserts every remote root before committing its source session", async (t) => {
+  function remoteDrop(t, paths) {
     const treeView = buildTree(["target"]);
     handler = new RootDragAndDropHandler(treeView);
     handler.windowId = 20;
@@ -181,107 +181,61 @@ describe("project-root drag and drop", () => {
       kind: "project-roots",
       token: "remote-token",
       source: { windowId: 10 },
-      items: [
-        { type: "directory", path: "first" },
-        { type: "directory", path: "second" },
-      ],
+      items: paths.map((path) => ({ type: "directory", path })),
     };
-    const dataTransfer = new TestDataTransfer();
-    const inspectResult2 = { kind: "project-roots" };
-    t.mock.method(lumine.workspaceDrops, "inspect", () => inspectResult2);
-    const readResult2 = descriptor;
-    t.mock.method(lumine.workspaceDrops, "read", () => readResult2);
-    t.mock.method(lumine.workspaceDrops, "rollback", async () => true);
+    t.mock.method(lumine.workspaceDrops, "inspect", () => ({ kind: descriptor.kind }));
+    t.mock.method(lumine.workspaceDrops, "read", () => descriptor);
+    t.mock.method(handler, "getDropTargetIndex", () => 1);
+    const target = treeView.elementForTreeEntry(treeView.roots[0]);
+    return dropEvent(t, target, new TestDataTransfer());
+  }
+
+  function trackProjectPaths(t) {
     let projectPaths = ["target"];
     t.mock.method(lumine.project, "getPaths", () => projectPaths.slice());
-    const setPaths = t.mock.method(lumine.project, "setPaths", (paths) => {
+    return t.mock.method(lumine.project, "setPaths", (paths) => {
       projectPaths = paths.slice();
     });
-    const commit = t.mock.method(lumine.workspaceDrops, "commit", () => {
-      assert.deepEqual(setPaths.mock.calls.at(-1).arguments, [["target", "first", "second"]]);
-      return Promise.resolve(true);
-    });
-    t.mock.method(handler, "getDropTargetIndex", () => 1);
+  }
 
-    await handler.onDrop(
-      dropEvent(t, treeView.elementForTreeEntry(treeView.roots[0]), dataTransfer),
-    );
+  it("inserts every remote root before committing its source session", async (t) => {
+    const event = remoteDrop(t, ["first", "second"]);
+    t.mock.method(lumine.workspaceDrops, "rollback", async () => true);
+    const setPaths = trackProjectPaths(t);
+    const commit = t.mock.method(lumine.workspaceDrops, "commit", async () => {
+      assert.deepEqual(setPaths.mock.calls.at(-1).arguments, [["target", "first", "second"]]);
+      return true;
+    });
+
+    await handler.onDrop(event);
 
     globalThis.assertCalledWith(commit, "remote-token", { sourceWindowId: 10 });
     assert.deepEqual(lumine.project.getPaths(), ["target", "first", "second"]);
   });
 
   it("does not commit a remote session unless the target retained every root", async (t) => {
-    const treeView = buildTree(["target"]);
-    handler = new RootDragAndDropHandler(treeView);
-    handler.windowId = 20;
-    const descriptor = {
-      kind: "project-roots",
-      token: "remote-token",
-      source: { windowId: 10 },
-      items: [{ type: "directory", path: "incoming" }],
-    };
-    const dataTransfer = new TestDataTransfer();
-    const inspectResult3 = { kind: "project-roots" };
-    t.mock.method(lumine.workspaceDrops, "inspect", () => inspectResult3);
-    const readResult3 = descriptor;
-    t.mock.method(lumine.workspaceDrops, "read", () => readResult3);
+    const event = remoteDrop(t, ["incoming"]);
     const rollback = t.mock.method(lumine.workspaceDrops, "rollback", async () => true);
     const commit = t.mock.method(lumine.workspaceDrops, "commit", async () => true);
-    const getPathsResult3 = ["target"];
-    t.mock.method(lumine.project, "getPaths", () => getPathsResult3);
+    t.mock.method(lumine.project, "getPaths", () => ["target"]);
     t.mock.method(lumine.project, "setPaths", () => {});
-    t.mock.method(handler, "getDropTargetIndex", () => 1);
+    const message = "The target window could not add every dragged project root";
 
-    let failure;
-    try {
-      await handler.onDrop(
-        dropEvent(t, treeView.elementForTreeEntry(treeView.roots[0]), dataTransfer),
-      );
-    } catch (error) {
-      failure = error;
-    }
-
-    assert.equal(failure?.message, "The target window could not add every dragged project root");
+    await assert.rejects(handler.onDrop(event), { message });
     assert.equal(commit.mock.callCount(), 0);
-    globalThis.assertCalledWith(
-      rollback,
-      "remote-token",
-      "The target window could not add every dragged project root",
-    );
+    globalThis.assertCalledWith(rollback, "remote-token", message);
   });
 
   it("restores the target roots when the source rejects a remote move", async (t) => {
-    const treeView = buildTree(["target"]);
-    handler = new RootDragAndDropHandler(treeView);
-    handler.windowId = 20;
-    const descriptor = {
-      kind: "project-roots",
-      token: "remote-token",
-      source: { windowId: 10 },
-      items: [{ type: "directory", path: "incoming" }],
-    };
-    const dataTransfer = new TestDataTransfer();
-    const inspectResult4 = { kind: "project-roots" };
-    t.mock.method(lumine.workspaceDrops, "inspect", () => inspectResult4);
-    const readResult4 = descriptor;
-    t.mock.method(lumine.workspaceDrops, "read", () => readResult4);
+    const event = remoteDrop(t, ["incoming"]);
     t.mock.method(lumine.workspaceDrops, "rollback", async () => false);
     t.mock.method(lumine.workspaceDrops, "commit", async () => false);
-    let projectPaths = ["target"];
-    t.mock.method(lumine.project, "getPaths", () => projectPaths.slice());
-    const setPaths = t.mock.method(lumine.project, "setPaths", (paths) => {
-      projectPaths = paths.slice();
+    const setPaths = trackProjectPaths(t);
+
+    await assert.rejects(handler.onDrop(event), {
+      name: "Error",
+      message: "The source window rejected the project-root transfer",
     });
-    t.mock.method(handler, "getDropTargetIndex", () => 1);
-
-    await assert.rejects(
-      handler.onDrop(dropEvent(t, treeView.elementForTreeEntry(treeView.roots[0]), dataTransfer)),
-      (error) =>
-        error instanceof Error &&
-        error.message === "The source window rejected the project-root transfer",
-    );
-
     assert.deepEqual(globalThis.callArgs(setPaths), [[["target", "incoming"]], [["target"]]]);
     assert.deepEqual(lumine.project.getPaths(), ["target"]);
   });

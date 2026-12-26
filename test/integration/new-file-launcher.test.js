@@ -46,9 +46,7 @@ describe("Tree View new file Launcher integration", () => {
     t.mock.method(
       lumine.workspace.getMainWindow(),
       "showOpenDialog",
-      ((value) => () => {
-        return Promise.resolve(value);
-      })({
+      globalThis.mockResult.resolve({
         canceled: true,
         filePaths: [],
       }),

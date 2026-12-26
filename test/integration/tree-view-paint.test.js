@@ -3,12 +3,21 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 
 describe("TreeView row model and sticky headers", () => {
-  it("keeps scrolling and sticky paint in separate surfaces", () => {
+  function styledTree(t) {
     const stylesheet = lumine.themes.requireStylesheet(
       path.join(__dirname, "../..", "styles", "main.css"),
     );
     const tree = document.createElement("div");
     tree.classList.add("tree-view");
+    t.after(() => {
+      tree.remove();
+      stylesheet.dispose();
+    });
+    return tree;
+  }
+
+  it("keeps scrolling and sticky paint in separate surfaces", (t) => {
+    const tree = styledTree(t);
     tree.tabIndex = -1;
     tree.style.cssText = `
       --tree-view-background-color: rgb(242, 242, 242);
@@ -143,157 +152,144 @@ describe("TreeView row model and sticky headers", () => {
     tree.appendChild(viewport);
     globalThis.attachToDOM(tree);
 
-    try {
-      assert.equal(getComputedStyle(tree).overflow, "hidden");
-      assert.equal(getComputedStyle(scroller).overflow, "auto");
-      assert.equal(getComputedStyle(file).marginLeft, "0px");
-      assert.equal(getComputedStyle(fileName).position, "relative");
-      assert.equal(getComputedStyle(file, "::before").backgroundColor, "rgb(220, 225, 235)");
-      assert.equal(getComputedStyle(stickyLayer).position, "absolute");
-      assert.equal(getComputedStyle(stickyLayer).height, "0px");
-      assert.equal(getComputedStyle(stickyList).overflow, "hidden");
-      assert.equal(getComputedStyle(stickyList).contain, "paint");
-      assert.equal(getComputedStyle(stickyList).transform, "none");
-      assert.equal(getComputedStyle(stickyList).backgroundColor, "rgb(242, 242, 242)");
-      assert.equal(getComputedStyle(stickyList).borderBottomWidth, "1px");
-      assert.ok(getComputedStyle(stickyList).backgroundImage.includes("rgb(180, 180, 180)"));
-      assert.equal(getComputedStyle(stickyList).backgroundSize, "calc(100% - 8px) 1px");
-      assert.equal(stickyList.getBoundingClientRect().height, 24);
-      assert.equal(getComputedStyle(stickyRow).backgroundColor, "rgb(220, 225, 235)");
-      assert.equal(getComputedStyle(stickyGuides).display, "flex");
-      const directoryRowStyle = getComputedStyle(directoryRow);
-      const directoryDisclosureLeft = directoryDisclosure.getBoundingClientRect().left;
-      const stickyDisclosureLeft = stickyDisclosure.getBoundingClientRect().left;
-      // The indent lives on the row `li` as padding, not on the header — the
-      // header itself starts at the li's content edge.
-      assert.equal(getComputedStyle(directory).paddingLeft, "43px");
-      assert.equal(directoryRowStyle.marginLeft, "0px");
-      assert.equal(getComputedStyle(rootHeader).paddingLeft, "0px");
-      assert.equal(getComputedStyle(rootDisclosure).left, "5px");
-      assert.equal(
-        stickyRootName.getBoundingClientRect().left,
-        rootName.getBoundingClientRect().left,
-      );
-      assert.equal(stickyDisclosureLeft, directoryDisclosureLeft);
-      assert.equal(
-        stickyName.getBoundingClientRect().left,
-        directoryName.getBoundingClientRect().left,
-      );
-      assert.equal(rootGuides.children.length, 0);
-      assert.equal(directoryGuides.children.length, 1);
-      assert.equal(stickyGuides.children.length, 1);
-      assert.equal(getComputedStyle(directoryGuides).left, "26px");
-      assert.equal(getComputedStyle(directoryGuides.firstElementChild).width, "21px");
-      assert.equal(getComputedStyle(directoryGuides.firstElementChild).borderLeftWidth, "0px");
-      assert.notEqual(getComputedStyle(directoryGuides.firstElementChild).backgroundImage, "none");
-      assert.equal(getComputedStyle(stickyGuides.firstElementChild).borderLeftWidth, "0px");
-      assert.notEqual(getComputedStyle(stickyGuides.firstElementChild).backgroundImage, "none");
-      assert.equal(
-        fileName.getBoundingClientRect().left,
-        directoryName.getBoundingClientRect().left,
-      );
-      assert.equal(
-        directoryName.getBoundingClientRect().left - rootName.getBoundingClientRect().left,
-        21,
-      );
-      assert.equal(getComputedStyle(directoryDisclosure, "::after").content, '""');
-      assert.equal(getComputedStyle(directoryDisclosure, "::before").height, "1px");
-      assert.equal(
-        getComputedStyle(directoryDisclosure, "::before").backgroundColor,
-        "rgb(100, 100, 100)",
-      );
-      assert.equal(
-        getComputedStyle(fileGuides.firstElementChild).borderLeftColor,
-        "rgb(100, 100, 100)",
-      );
-      assert.equal(getComputedStyle(fileGuides).zIndex, "1");
-      directory.classList.replace("expanded", "collapsed");
-      assert.equal(getComputedStyle(directoryGuides.firstElementChild).borderLeftWidth, "0px");
-      assert.notEqual(getComputedStyle(directoryGuides.firstElementChild).backgroundImage, "none");
-      assert.equal(getComputedStyle(directoryDisclosure, "::after").content, "none");
-      assert.equal(getComputedStyle(directoryDisclosure, "::before").height, "8px");
-      assert.notEqual(getComputedStyle(directoryDisclosure, "::before").clipPath, "none");
-      const expandedRootContent = getComputedStyle(rootDisclosure, "::before").content;
-      assert.ok(
-        getComputedStyle(rootDisclosure, "::before").fontFamily.includes("Octicons Regular"),
-      );
-      root.classList.replace("expanded", "collapsed");
-      assert.notEqual(getComputedStyle(rootDisclosure, "::before").content, expandedRootContent);
+    assert.equal(getComputedStyle(tree).overflow, "hidden");
+    assert.equal(getComputedStyle(scroller).overflow, "auto");
+    assert.equal(getComputedStyle(file).marginLeft, "0px");
+    assert.equal(getComputedStyle(fileName).position, "relative");
+    assert.equal(getComputedStyle(file, "::before").backgroundColor, "rgb(220, 225, 235)");
+    assert.equal(getComputedStyle(stickyLayer).position, "absolute");
+    assert.equal(getComputedStyle(stickyLayer).height, "0px");
+    assert.equal(getComputedStyle(stickyList).overflow, "hidden");
+    assert.equal(getComputedStyle(stickyList).contain, "paint");
+    assert.equal(getComputedStyle(stickyList).transform, "none");
+    assert.equal(getComputedStyle(stickyList).backgroundColor, "rgb(242, 242, 242)");
+    assert.equal(getComputedStyle(stickyList).borderBottomWidth, "1px");
+    assert.ok(getComputedStyle(stickyList).backgroundImage.includes("rgb(180, 180, 180)"));
+    assert.equal(getComputedStyle(stickyList).backgroundSize, "calc(100% - 8px) 1px");
+    assert.equal(stickyList.getBoundingClientRect().height, 24);
+    assert.equal(getComputedStyle(stickyRow).backgroundColor, "rgb(220, 225, 235)");
+    assert.equal(getComputedStyle(stickyGuides).display, "flex");
+    const directoryRowStyle = getComputedStyle(directoryRow);
+    const directoryDisclosureLeft = directoryDisclosure.getBoundingClientRect().left;
+    const stickyDisclosureLeft = stickyDisclosure.getBoundingClientRect().left;
+    // The indent lives on the row `li` as padding, not on the header — the
+    // header itself starts at the li's content edge.
+    assert.equal(getComputedStyle(directory).paddingLeft, "43px");
+    assert.equal(directoryRowStyle.marginLeft, "0px");
+    assert.equal(getComputedStyle(rootHeader).paddingLeft, "0px");
+    assert.equal(getComputedStyle(rootDisclosure).left, "5px");
+    assert.equal(
+      stickyRootName.getBoundingClientRect().left,
+      rootName.getBoundingClientRect().left,
+    );
+    assert.equal(stickyDisclosureLeft, directoryDisclosureLeft);
+    assert.equal(
+      stickyName.getBoundingClientRect().left,
+      directoryName.getBoundingClientRect().left,
+    );
+    assert.equal(rootGuides.children.length, 0);
+    assert.equal(directoryGuides.children.length, 1);
+    assert.equal(stickyGuides.children.length, 1);
+    assert.equal(getComputedStyle(directoryGuides).left, "26px");
+    assert.equal(getComputedStyle(directoryGuides.firstElementChild).width, "21px");
+    assert.equal(getComputedStyle(directoryGuides.firstElementChild).borderLeftWidth, "0px");
+    assert.notEqual(getComputedStyle(directoryGuides.firstElementChild).backgroundImage, "none");
+    assert.equal(getComputedStyle(stickyGuides.firstElementChild).borderLeftWidth, "0px");
+    assert.notEqual(getComputedStyle(stickyGuides.firstElementChild).backgroundImage, "none");
+    assert.equal(fileName.getBoundingClientRect().left, directoryName.getBoundingClientRect().left);
+    assert.equal(
+      directoryName.getBoundingClientRect().left - rootName.getBoundingClientRect().left,
+      21,
+    );
+    assert.equal(getComputedStyle(directoryDisclosure, "::after").content, '""');
+    assert.equal(getComputedStyle(directoryDisclosure, "::before").height, "1px");
+    assert.equal(
+      getComputedStyle(directoryDisclosure, "::before").backgroundColor,
+      "rgb(100, 100, 100)",
+    );
+    assert.equal(
+      getComputedStyle(fileGuides.firstElementChild).borderLeftColor,
+      "rgb(100, 100, 100)",
+    );
+    assert.equal(getComputedStyle(fileGuides).zIndex, "1");
+    directory.classList.replace("expanded", "collapsed");
+    assert.equal(getComputedStyle(directoryGuides.firstElementChild).borderLeftWidth, "0px");
+    assert.notEqual(getComputedStyle(directoryGuides.firstElementChild).backgroundImage, "none");
+    assert.equal(getComputedStyle(directoryDisclosure, "::after").content, "none");
+    assert.equal(getComputedStyle(directoryDisclosure, "::before").height, "8px");
+    assert.notEqual(getComputedStyle(directoryDisclosure, "::before").clipPath, "none");
+    const expandedRootContent = getComputedStyle(rootDisclosure, "::before").content;
+    assert.ok(getComputedStyle(rootDisclosure, "::before").fontFamily.includes("Octicons Regular"));
+    root.classList.replace("expanded", "collapsed");
+    assert.notEqual(getComputedStyle(rootDisclosure, "::before").content, expandedRootContent);
 
-      tree.classList.add("tree-view-classic");
-      assert.equal(getComputedStyle(directory).paddingLeft, "39px");
-      assert.equal(getComputedStyle(directoryGuides).display, "none");
-      assert.equal(getComputedStyle(fileGuides).display, "none");
-      assert.equal(getComputedStyle(directoryDisclosure).left, "22px");
-      assert.ok(
-        getComputedStyle(directoryDisclosure, "::before").fontFamily.includes("Octicons Regular"),
-      );
-      assert.equal(
-        getComputedStyle(directoryDisclosure, "::before").content,
-        getComputedStyle(rootDisclosure, "::before").content,
-      );
-      assert.equal(getComputedStyle(directoryDisclosure, "::before").clipPath, "none");
-      assert.equal(
-        stickyRootName.getBoundingClientRect().left,
-        rootName.getBoundingClientRect().left,
-      );
-      assert.equal(
-        stickyName.getBoundingClientRect().left,
-        directoryName.getBoundingClientRect().left,
-      );
-      assert.equal(
-        directoryName.getBoundingClientRect().left - rootName.getBoundingClientRect().left,
-        17,
-      );
-      const collapsedClassicContent = getComputedStyle(directoryDisclosure, "::before").content;
-      directory.classList.replace("collapsed", "expanded");
-      assert.notEqual(
-        getComputedStyle(directoryDisclosure, "::before").content,
-        collapsedClassicContent,
-      );
-      assert.equal(getComputedStyle(directoryDisclosure, "::after").content, "none");
-      // The root header takes its height from --tree-view-root-header-height
-      // (tab height here), not from the generic list line-height — the rule
-      // reading the variable loses that fight without the :not(.project-root)
-      // exclusion, and the variable is silently dead.
-      assert.equal(getComputedStyle(rootHeader).lineHeight, "32px");
-      assert.equal(rootHeader.getBoundingClientRect().height, 32);
-      assert.equal(getComputedStyle(directoryRow).lineHeight, "24px");
-      // The selection layer is as tall as the row it paints, whichever height
-      // that row happens to be, because it takes it from the row rather than
-      // restating it from a variable. The rule that named --ui-row-height used
-      // to win the tie against the one naming --tree-view-root-header-height,
-      // leaving a selected root's highlight 8px short of its own row.
-      assert.equal(getComputedStyle(root, "::before").height, "32px");
-      assert.equal(root.getBoundingClientRect().height, 32);
-      assert.equal(getComputedStyle(file, "::before").height, "24px");
-      assert.equal(file.getBoundingClientRect().height, 24);
-      assert.equal(
-        stickyName.getBoundingClientRect().top - stickyEntry.getBoundingClientRect().top,
-        directoryName.getBoundingClientRect().top - directory.getBoundingClientRect().top,
-      );
-      assert.equal(
-        stickyRow.getBoundingClientRect().height,
-        directoryRow.getBoundingClientRect().height,
-      );
+    tree.classList.add("tree-view-classic");
+    assert.equal(getComputedStyle(directory).paddingLeft, "39px");
+    assert.equal(getComputedStyle(directoryGuides).display, "none");
+    assert.equal(getComputedStyle(fileGuides).display, "none");
+    assert.equal(getComputedStyle(directoryDisclosure).left, "22px");
+    assert.ok(
+      getComputedStyle(directoryDisclosure, "::before").fontFamily.includes("Octicons Regular"),
+    );
+    assert.equal(
+      getComputedStyle(directoryDisclosure, "::before").content,
+      getComputedStyle(rootDisclosure, "::before").content,
+    );
+    assert.equal(getComputedStyle(directoryDisclosure, "::before").clipPath, "none");
+    assert.equal(
+      stickyRootName.getBoundingClientRect().left,
+      rootName.getBoundingClientRect().left,
+    );
+    assert.equal(
+      stickyName.getBoundingClientRect().left,
+      directoryName.getBoundingClientRect().left,
+    );
+    assert.equal(
+      directoryName.getBoundingClientRect().left - rootName.getBoundingClientRect().left,
+      17,
+    );
+    const collapsedClassicContent = getComputedStyle(directoryDisclosure, "::before").content;
+    directory.classList.replace("collapsed", "expanded");
+    assert.notEqual(
+      getComputedStyle(directoryDisclosure, "::before").content,
+      collapsedClassicContent,
+    );
+    assert.equal(getComputedStyle(directoryDisclosure, "::after").content, "none");
+    // The root header takes its height from --tree-view-root-header-height
+    // (tab height here), not from the generic list line-height — the rule
+    // reading the variable loses that fight without the :not(.project-root)
+    // exclusion, and the variable is silently dead.
+    assert.equal(getComputedStyle(rootHeader).lineHeight, "32px");
+    assert.equal(rootHeader.getBoundingClientRect().height, 32);
+    assert.equal(getComputedStyle(directoryRow).lineHeight, "24px");
+    // The selection layer is as tall as the row it paints, whichever height
+    // that row happens to be, because it takes it from the row rather than
+    // restating it from a variable. The rule that named --ui-row-height used
+    // to win the tie against the one naming --tree-view-root-header-height,
+    // leaving a selected root's highlight 8px short of its own row.
+    assert.equal(getComputedStyle(root, "::before").height, "32px");
+    assert.equal(root.getBoundingClientRect().height, 32);
+    assert.equal(getComputedStyle(file, "::before").height, "24px");
+    assert.equal(file.getBoundingClientRect().height, 24);
+    assert.equal(
+      stickyName.getBoundingClientRect().top - stickyEntry.getBoundingClientRect().top,
+      directoryName.getBoundingClientRect().top - directory.getBoundingClientRect().top,
+    );
+    assert.equal(
+      stickyRow.getBoundingClientRect().height,
+      directoryRow.getBoundingClientRect().height,
+    );
 
-      tree.focus();
-      assert.equal(getComputedStyle(stickyRow).backgroundColor, "rgb(90, 138, 233)");
-      assert.equal(
-        getComputedStyle(fileGuides.firstElementChild).borderLeftColor,
-        "rgb(100, 100, 100)",
-      );
-    } finally {
-      stylesheet.dispose();
-    }
+    tree.focus();
+    assert.equal(getComputedStyle(stickyRow).backgroundColor, "rgb(90, 138, 233)");
+    assert.equal(
+      getComputedStyle(fileGuides.firstElementChild).borderLeftColor,
+      "rgb(100, 100, 100)",
+    );
   });
 
-  it("joins adjacent rounded selections into continuous areas", () => {
-    const stylesheet = lumine.themes.requireStylesheet(
-      path.join(__dirname, "../..", "styles", "main.css"),
-    );
-    const tree = document.createElement("div");
-    tree.classList.add("tree-view");
+  it("joins adjacent rounded selections into continuous areas", (t) => {
+    const tree = styledTree(t);
     tree.style.cssText = `
       --tree-view-row-border-radius: 6px;
       --tree-view-row-inset: 4px;
@@ -331,42 +327,33 @@ describe("TreeView row model and sticky headers", () => {
     tree.append(list, stickyList);
     globalThis.attachToDOM(tree);
 
-    try {
-      const selectionStyle = (entry) => getComputedStyle(entry, "::before");
+    const selectionStyle = (entry) => getComputedStyle(entry, "::before");
 
-      assert.equal(selectionStyle(first).borderTopLeftRadius, "6px");
-      assert.equal(selectionStyle(first).borderBottomLeftRadius, "0px");
-      assert.equal(selectionStyle(middle).borderTopLeftRadius, "0px");
-      assert.equal(selectionStyle(middle).borderBottomLeftRadius, "0px");
-      assert.equal(selectionStyle(last).borderTopLeftRadius, "0px");
-      assert.equal(selectionStyle(last).borderBottomLeftRadius, "6px");
-      assert.equal(selectionStyle(isolated).borderRadius, "6px");
-      assert.equal(selectionStyle(dragTarget).borderRadius, "6px");
-      assert.equal(selectionStyle(afterDragTarget).borderRadius, "6px");
+    assert.equal(selectionStyle(first).borderTopLeftRadius, "6px");
+    assert.equal(selectionStyle(first).borderBottomLeftRadius, "0px");
+    assert.equal(selectionStyle(middle).borderTopLeftRadius, "0px");
+    assert.equal(selectionStyle(middle).borderBottomLeftRadius, "0px");
+    assert.equal(selectionStyle(last).borderTopLeftRadius, "0px");
+    assert.equal(selectionStyle(last).borderBottomLeftRadius, "6px");
+    assert.equal(selectionStyle(isolated).borderRadius, "6px");
+    assert.equal(selectionStyle(dragTarget).borderRadius, "6px");
+    assert.equal(selectionStyle(afterDragTarget).borderRadius, "6px");
 
-      assert.equal(getComputedStyle(firstSticky.header).borderTopLeftRadius, "6px");
-      assert.equal(getComputedStyle(firstSticky.header).borderBottomLeftRadius, "0px");
-      assert.equal(getComputedStyle(lastSticky.header).borderTopLeftRadius, "0px");
-      assert.equal(getComputedStyle(lastSticky.header).borderBottomLeftRadius, "6px");
+    assert.equal(getComputedStyle(firstSticky.header).borderTopLeftRadius, "6px");
+    assert.equal(getComputedStyle(firstSticky.header).borderBottomLeftRadius, "0px");
+    assert.equal(getComputedStyle(lastSticky.header).borderTopLeftRadius, "0px");
+    assert.equal(getComputedStyle(lastSticky.header).borderBottomLeftRadius, "6px");
 
-      stickyList.classList.add("selection-continues-below");
-      assert.equal(getComputedStyle(lastSticky.header).borderBottomLeftRadius, "0px");
-      assert.equal(getComputedStyle(stickyList).borderBottomWidth, "1px");
-    } finally {
-      tree.remove();
-      stylesheet.dispose();
-    }
+    stickyList.classList.add("selection-continues-below");
+    assert.equal(getComputedStyle(lastSticky.header).borderBottomLeftRadius, "0px");
+    assert.equal(getComputedStyle(stickyList).borderBottomWidth, "1px");
   });
 
   // The list sizes itself, rather than script writing back the widest row it
   // measured: a row is `min-width: 100%` of the list, so a measured maximum
   // fed back into the list width can only ever grow.
-  it("follows a long row's width back down when the row goes away", () => {
-    const stylesheet = lumine.themes.requireStylesheet(
-      path.join(__dirname, "../..", "styles", "main.css"),
-    );
-    const tree = document.createElement("div");
-    tree.classList.add("tree-view");
+  it("follows a long row's width back down when the row goes away", (t) => {
+    const tree = styledTree(t);
     tree.style.cssText = `
       width: 200px;
       height: 300px;
@@ -410,23 +397,19 @@ describe("TreeView row model and sticky headers", () => {
     tree.appendChild(viewport);
     globalThis.attachToDOM(tree);
 
-    try {
-      const available = scroller.clientWidth;
-      const overflowing = list.getBoundingClientRect().width;
-      assert.ok(overflowing > available);
-      // Short rows still stretch across the whole scrollable width, so hover
-      // and selection do not stop at the end of the name.
-      assert.equal(short.getBoundingClientRect().width, overflowing);
-      assert.equal(section.getBoundingClientRect().width, overflowing);
-      assert.equal(sectionRow.getBoundingClientRect().width, overflowing);
+    const available = scroller.clientWidth;
+    const overflowing = list.getBoundingClientRect().width;
+    assert.ok(overflowing > available);
+    // Short rows still stretch across the whole scrollable width, so hover
+    // and selection do not stop at the end of the name.
+    assert.equal(short.getBoundingClientRect().width, overflowing);
+    assert.equal(section.getBoundingClientRect().width, overflowing);
+    assert.equal(sectionRow.getBoundingClientRect().width, overflowing);
 
-      long.remove();
+    long.remove();
 
-      assert.equal(list.getBoundingClientRect().width, available);
-      assert.equal(short.getBoundingClientRect().width, available);
-      assert.equal(sectionRow.getBoundingClientRect().width, available);
-    } finally {
-      stylesheet.dispose();
-    }
+    assert.equal(list.getBoundingClientRect().width, available);
+    assert.equal(short.getBoundingClientRect().width, available);
+    assert.equal(sectionRow.getBoundingClientRect().width, available);
   });
 });

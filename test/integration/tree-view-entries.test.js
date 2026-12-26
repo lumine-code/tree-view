@@ -49,16 +49,8 @@ describe("TreeView.entryForPath", () => {
     const element = document.createElement("li");
     const treeView = {
       treeEntries: new Set([logicalEntry]),
-      treeEntryForPath: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })(logicalEntry),
-      ),
-      elementForTreeEntry: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })(element),
-      ),
+      treeEntryForPath: t.mock.fn(() => logicalEntry),
+      elementForTreeEntry: t.mock.fn(() => element),
     };
 
     assert.equal(TreeView.prototype.entryForPath.call(treeView, "/root/file.js"), element);

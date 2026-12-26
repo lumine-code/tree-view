@@ -1,7 +1,7 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
-const os = require("os");
+const { createRoot, removeRoot } = require("./helpers/file-operations");
 const path = require("path");
 const { Disposable } = require("lumine");
 const Directory = require("../../lib/directory");
@@ -42,7 +42,7 @@ describe("TreeView filtering without rebuilding the tree", () => {
     gates = [];
     operations = [];
     repositoryLookup = null;
-    temporaryPath = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tree-filter-")));
+    temporaryPath = createRoot("tree-filter-");
     projectPath = path.join(temporaryPath, "project");
     pinnedPath = path.join(temporaryPath, "pinned");
     for (const relativePath of ["A/hidden-directory/nested", "A/visible-directory"]) {
@@ -73,31 +73,31 @@ describe("TreeView filtering without rebuilding the tree", () => {
     fixture.className = "item-views";
     fixture.style.cssText =
       "position:fixed;left:40px;top:40px;width:320px;height:220px;z-index:10000";
-    treeView = new TreeView({
-      directoryExpansionStates: { [projectPath]: { isExpanded: false } },
-    });
-    treeView.element.style.cssText = "width:100%;height:100%";
-    fixture.appendChild(treeView.element);
     globalThis.attachToDOM(fixture);
-    await expand(projectPath);
-    await expand(fullPath("A"));
-    await settle();
+    await mountTree({ directoryExpansionStates: { [projectPath]: { isExpanded: false } } });
   });
 
   afterEach(async () => {
     for (const pending of gates) pending.resolve();
     await Promise.allSettled(operations);
-    await treeView?.destroy();
-    repositoryLookup?.mock.restore();
-    fixture?.remove();
-    stylesheet?.dispose();
-    lumine.project.setPaths(originalPaths);
-    for (const [key, value] of originalSettings) {
-      if (value === undefined) lumine.config.unset(key);
-      else lumine.config.set(key, value);
+    try {
+      await treeView?.destroy();
+    } finally {
+      treeView = null;
+      repositoryLookup?.mock.restore();
+      fixture?.remove();
+      stylesheet?.dispose();
+      lumine.project.setPaths(originalPaths);
+      for (const [key, value] of originalSettings) {
+        if (value === undefined) lumine.config.unset(key);
+        else lumine.config.set(key, value);
+      }
+      try {
+        await lumine.fileWatchClient.settlePendingTeardown();
+      } finally {
+        removeRoot(temporaryPath);
+      }
     }
-    await lumine.fileWatchClient.settlePendingTeardown();
-    fs.rmSync(temporaryPath, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
 
   function fullPath(relativePath) {
@@ -113,6 +113,18 @@ describe("TreeView filtering without rebuilding the tree", () => {
     return entry;
   }
 
+  async function expandHiddenTree() {
+    await expand(fullPath("A/hidden-directory"));
+    await expand(fullPath("A/hidden-directory/nested"));
+    return treeView.treeEntryForPath(fullPath("A"));
+  }
+
+  function pauseRead() {
+    const pending = Promise.withResolvers();
+    gates.push(pending);
+    return pending;
+  }
+
   async function settle() {
     let frames = 0;
     await waitForFrames(() => ++frames === 3);
@@ -121,6 +133,10 @@ describe("TreeView filtering without rebuilding the tree", () => {
   async function recreateTree(state) {
     await treeView.destroy();
     treeView.element.remove();
+    await mountTree(state);
+  }
+
+  async function mountTree(state) {
     treeView = new TreeView(state);
     treeView.element.style.cssText = "width:100%;height:100%";
     fixture.appendChild(treeView.element);
@@ -169,8 +185,16 @@ describe("TreeView filtering without rebuilding the tree", () => {
     const parent = treeView.treeEntryForPath(fullPath("A"));
     // The first watcher reconciliation belongs to initial loading. Let it
     // finish before checking that filter changes schedule no further reads.
-    await timeoutPromise(101);
-    await Promise.all([root, parent].map((entry) => entry.directory.listingTask?.promise));
+    await conditionPromise(
+      () =>
+        [root, parent].every(
+          ({ directory }) =>
+            !directory.listingTask &&
+            !directory.watchReloadTimer &&
+            (!directory.watchSubscription || directory.listingGeneration >= 2),
+        ),
+      "initial directory scans and watcher reconciliation",
+    );
     const reload = t.mock.method(Directory.prototype, "reloadAsync");
     const toggleWithoutReading = async () => {
       reload.mock.resetCalls();
@@ -224,9 +248,7 @@ describe("TreeView filtering without rebuilding the tree", () => {
   });
 
   it("selects the nearest visible ancestor when the selected entry becomes hidden", async () => {
-    await expand(fullPath("A/hidden-directory"));
-    await expand(fullPath("A/hidden-directory/nested"));
-    const parent = treeView.treeEntryForPath(fullPath("A"));
+    const parent = await expandHiddenTree();
     const hidden = treeView.treeEntryForPath(fullPath("A/hidden-directory/nested/deep.txt"));
     treeView.selectEntry(hidden);
 
@@ -321,9 +343,7 @@ describe("TreeView filtering without rebuilding the tree", () => {
   });
 
   it("keeps keyboard navigation and revealing a path on visible rows", async () => {
-    await expand(fullPath("A/hidden-directory"));
-    await expand(fullPath("A/hidden-directory/nested"));
-    const parent = treeView.treeEntryForPath(fullPath("A"));
+    const parent = await expandHiddenTree();
     const firstVisibleChild = treeView.treeEntryForPath(fullPath("A/visible-directory"));
     const hiddenPath = fullPath("A/hidden-directory/nested/deep.txt");
     await toggleIgnoredNames();
@@ -453,17 +473,12 @@ describe("TreeView filtering without rebuilding the tree", () => {
     treeView.setScrollTop(anchor.top + 5);
     await settle();
     const anchorY = anchorRow.getBoundingClientRect().top;
-    let resolve;
-    const promise = new Promise((callback) => {
-      resolve = callback;
-    });
-    const pending = { resolve, started: false };
-    gates.push(pending);
+    const pending = pauseRead();
     const readdir = treeFS.promises.readdir;
     t.mock.method(treeFS.promises, "readdir", function (directoryPath, ...args) {
       if (directoryPath === parent.getPath() && !pending.started) {
         pending.started = true;
-        return promise.then(() => readdir.call(this, directoryPath, ...args));
+        return pending.promise.then(() => readdir.call(this, directoryPath, ...args));
       }
       return readdir.call(this, directoryPath, ...args);
     });
@@ -494,8 +509,7 @@ describe("TreeView filtering without rebuilding the tree", () => {
   });
 
   it("restores saved expansion below an initially hidden directory when it becomes visible", async () => {
-    await expand(fullPath("A/hidden-directory"));
-    await expand(fullPath("A/hidden-directory/nested"));
+    await expandHiddenTree();
     await toggleIgnoredNames();
     const state = JSON.parse(JSON.stringify(treeView.serialize()));
     await recreateTree(state);
@@ -512,23 +526,16 @@ describe("TreeView filtering without rebuilding the tree", () => {
   });
 
   it("restores a remembered child shown between parent restoration and its final publication", async (t) => {
-    await expand(fullPath("A/hidden-directory"));
-    await expand(fullPath("A/hidden-directory/nested"));
-    const parent = treeView.treeEntryForPath(fullPath("A"));
+    const parent = await expandHiddenTree();
     parent.collapse();
     await toggleIgnoredNames();
-    let resolve;
-    const promise = new Promise((callback) => {
-      resolve = callback;
-    });
-    const pending = { resolve, restored: false };
-    gates.push(pending);
+    const pending = pauseRead();
     const restoreTreeEntry = treeView.restoreTreeEntry;
     t.mock.method(treeView, "restoreTreeEntry", async function (entry, isCurrent) {
       await restoreTreeEntry.call(this, entry, isCurrent);
       if (entry === parent) {
         pending.restored = true;
-        await promise;
+        await pending.promise;
       }
     });
     const reopening = parent.expand();
@@ -609,17 +616,12 @@ describe("TreeView filtering without rebuilding the tree", () => {
 
   it("uses the latest filter when an asynchronous expansion finishes after rapid toggles", async (t) => {
     const parent = treeView.treeEntryForPath(fullPath("A/visible-directory"));
-    let resolve;
-    const promise = new Promise((callback) => {
-      resolve = callback;
-    });
-    const pending = { resolve, started: false };
-    gates.push(pending);
+    const pending = pauseRead();
     const reloadAsync = Directory.prototype.reloadAsync;
     t.mock.method(Directory.prototype, "reloadAsync", function (options) {
       if (this === parent.directory && !pending.started) {
         pending.started = true;
-        return promise.then(() => reloadAsync.call(this, options));
+        return pending.promise.then(() => reloadAsync.call(this, options));
       }
       return reloadAsync.call(this, options);
     });

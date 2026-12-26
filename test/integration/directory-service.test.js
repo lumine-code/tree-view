@@ -268,10 +268,7 @@ describe("tree-view.directory", () => {
     t.mock.method(
       lumine.fileWatchClient,
       "watchDirectory",
-      (
-        (values) => () =>
-          values.shift()
-      )([firstWatcher, secondWatcher]),
+      globalThis.mockResult.sequence([firstWatcher, secondWatcher]),
     );
     const changed = t.mock.fn();
     const secondChanged = t.mock.fn();

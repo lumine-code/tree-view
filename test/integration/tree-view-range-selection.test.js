@@ -1,8 +1,7 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const path = require("node:path");
+const { entry, layout } = require("./helpers/row-layout");
 const TreeView = require("../../lib/tree-view");
-const TreeEntry = require("../../lib/tree-entry");
 
 describe("TreeView shift-arrow selection", () => {
   // The rows a range has to cope with: two children inside a folder, and a
@@ -20,36 +19,20 @@ describe("TreeView shift-arrow selection", () => {
     // rows the selection ends up holding.
     treeView.scrollToEntry = () => {};
 
-    const row = (name, kind, parent) => {
-      const entryPath = path.join("/root", name);
-      const result = new TreeEntry(treeView, {
-        item: {
-          name,
-          path: entryPath,
-          status: null,
-          isPathEqual: (candidate) => candidate === entryPath,
-          contains: () => false,
-        },
-        kind,
-        parent,
-        projectRoot: parent == null,
-      });
-      result.isExpanded = kind === "directory";
-      if (parent) parent.children.push(result);
-      return result;
-    };
-
-    const root = row("root", "directory", null);
-    const source = row("source", "directory", root);
-    const rows = [root, source, row("a.js", "file", source), row("b.js", "file", source)];
-    rows.push(row("readme.md", "file", root));
-    rows.forEach((entry, index) => {
-      entry.index = index;
-      entry.top = index * 24;
-      entry.height = 24;
-    });
-    treeView.visibleRows = rows;
+    const root = entry(treeView, "root", "directory", null, { projectRoot: true });
+    const source = entry(treeView, "source", "directory", root);
+    entry(treeView, "a.js", "file", source);
+    entry(treeView, "b.js", "file", source);
+    entry(treeView, "readme.md", "file", root);
+    layout(treeView, [root], 24, 24);
     treeView.roots = [root];
+    return treeView;
+  }
+
+  function selectSourceAndFirstFile() {
+    const treeView = tree();
+    treeView.selectEntry(treeView.visibleRows[1]);
+    treeView.extendSelection(1);
     return treeView;
   }
 
@@ -70,9 +53,7 @@ describe("TreeView shift-arrow selection", () => {
   });
 
   it("shrinks the range when the direction reverses", () => {
-    const treeView = tree();
-    treeView.selectEntry(treeView.visibleRows[1]);
-    treeView.extendSelection(1);
+    const treeView = selectSourceAndFirstFile();
     treeView.extendSelection(1);
 
     treeView.extendSelection(-1);
@@ -106,9 +87,7 @@ describe("TreeView shift-arrow selection", () => {
   });
 
   it("starts a fresh range after a plain move", () => {
-    const treeView = tree();
-    treeView.selectEntry(treeView.visibleRows[1]);
-    treeView.extendSelection(1);
+    const treeView = selectSourceAndFirstFile();
 
     treeView.moveDown();
     assert.deepEqual(selected(treeView), ["b.js"]);
@@ -118,10 +97,7 @@ describe("TreeView shift-arrow selection", () => {
   });
 
   it("switches the context menu to its multi-select form and back", () => {
-    const treeView = tree();
-    treeView.selectEntry(treeView.visibleRows[1]);
-
-    treeView.extendSelection(1);
+    const treeView = selectSourceAndFirstFile();
     assert.ok(treeView.list.classList.contains("multi-select"));
 
     treeView.extendSelection(-1);

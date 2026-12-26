@@ -24,16 +24,8 @@ function repositoryFor(
       includesIgnored: true,
       files: ignoredPaths.map((path) => ({ path, ignored: true })),
     }),
-    getDirectoryStatusSummary: t.mock.fn(
-      ((value) => () => {
-        return value;
-      })(directoryStatusSummary),
-    ),
-    getPathStatusSummary: t.mock.fn(
-      ((value) => () => {
-        return value;
-      })(pathStatusSummary),
-    ),
+    getDirectoryStatusSummary: t.mock.fn(globalThis.mockResult.value(directoryStatusSummary)),
+    getPathStatusSummary: t.mock.fn(globalThis.mockResult.value(pathStatusSummary)),
     isPathIgnoredCached: t.mock.fn((candidate) => ignoredPaths.includes(candidate)),
     getWorkingDirectory() {
       return workingDirectory;
