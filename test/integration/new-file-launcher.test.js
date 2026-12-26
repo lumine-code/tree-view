@@ -77,9 +77,7 @@ describe("Tree View new file Launcher integration", () => {
   });
 
   function deferred() {
-    let resolve;
-    const promise = new Promise((done) => (resolve = done));
-    const gate = { promise, resolve };
+    const gate = Promise.withResolvers();
     gates.push(gate);
     return gate;
   }

@@ -17,11 +17,7 @@ describe("TreeView asynchronous expansion generations", () => {
   });
 
   function gate() {
-    let resolve;
-    const promise = new Promise((callback) => {
-      resolve = callback;
-    });
-    const result = { promise, resolve };
+    const result = Promise.withResolvers();
     gates.push(result);
     return result;
   }

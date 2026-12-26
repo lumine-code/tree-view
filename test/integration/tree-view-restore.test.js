@@ -75,11 +75,7 @@ describe("TreeView restoring expanded descendants", () => {
   }
 
   function gate() {
-    let resolve;
-    const promise = new Promise((callback) => {
-      resolve = callback;
-    });
-    const pending = { promise, resolve, started: false, directory: null, loading: null };
+    const pending = { ...Promise.withResolvers(), started: false, directory: null, loading: null };
     gates.push(pending);
     return pending;
   }

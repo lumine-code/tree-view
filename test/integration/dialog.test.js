@@ -47,12 +47,6 @@ describe("TreeView dialogs", () => {
     return full;
   }
 
-  function deferred() {
-    let resolve;
-    const promise = new Promise((done) => (resolve = done));
-    return { promise, resolve };
-  }
-
   describe("staged file operation preparations", () => {
     async function referenceStage(t) {
       const editor = await lumine.workspace.open();
@@ -71,7 +65,7 @@ describe("TreeView dialogs", () => {
     for (const changedQuery of [false, true]) {
       it(`discards a late reference preparation after ${changedQuery ? "the query changes" : "cancellation"}`, async (t) => {
         const source = fixture("source.py", "content");
-        const gate = deferred();
+        const gate = Promise.withResolvers();
         const events = new FileOperationEvents();
         const preparation = await referenceStage(t);
         const mockResult = gate.promise;
@@ -217,7 +211,7 @@ describe("TreeView dialogs", () => {
     it("invalidates an awaiting commit after the project changes away and back", async (t) => {
       const source = fixture("source.txt", "original");
       const preparation = await referenceStage(t);
-      const gate = deferred();
+      const gate = Promise.withResolvers();
       preparation.commit.mock.mockImplementation(async ({ isCurrent }) => {
         await gate.promise;
         if (!isCurrent()) return false;
@@ -242,7 +236,7 @@ describe("TreeView dialogs", () => {
       const source = fixture("source.py", "content");
       const destination = path.join(projectPath, "source.ipy");
       const preparation = await referenceStage(t);
-      const gate = deferred();
+      const gate = Promise.withResolvers();
       preparation.commit.mock.mockImplementation(async ({ isCurrent }) => {
         await gate.promise;
         if (!isCurrent()) return false;
@@ -285,7 +279,7 @@ describe("TreeView dialogs", () => {
     });
 
     it("does not create a file after the dialog is cancelled while its will listener runs", async () => {
-      const gate = deferred();
+      const gate = Promise.withResolvers();
       const target = path.join(projectPath, "cancelled.txt");
       const dialog = track(new AddDialog(projectPath, true, { willCreate: () => gate.promise }));
       dialog.attach();
@@ -392,7 +386,7 @@ describe("TreeView dialogs", () => {
       try {
         const dialog = track(new AddDialog(projectPath, true));
         dialog.attach();
-        const created = deferred();
+        const created = Promise.withResolvers();
         dialog.onDidCreateFile(created.resolve);
         dialog.miniEditor.setText("choose.txt");
         dialog.miniEditor.element.focus();
@@ -580,7 +574,7 @@ describe("TreeView dialogs", () => {
     });
 
     it("does not move an entry after the dialog is cancelled while its will listener runs", async (t) => {
-      const gate = deferred();
+      const gate = Promise.withResolvers();
       const source = fixture("old.txt", "content");
       const move = t.mock.fn();
       const dialog = track(new MoveDialog(source, { move, willMove: () => gate.promise }));
@@ -739,7 +733,7 @@ describe("TreeView dialogs", () => {
     });
 
     it("does not copy an entry after the dialog is cancelled while its will listener runs", async (t) => {
-      const gate = deferred();
+      const gate = Promise.withResolvers();
       const source = fixture("a.txt", "hi");
       const copy = t.mock.fn();
       const dialog = track(new CopyDialog(source, { copy, willCopy: () => gate.promise }));
@@ -755,7 +749,7 @@ describe("TreeView dialogs", () => {
     });
 
     it("runs only the first confirm variant while its will listener is pending", async (t) => {
-      const gate = deferred();
+      const gate = Promise.withResolvers();
       const source = fixture("a.txt", "hi");
       const copy = t.mock.fn(async () => {});
       const onCopy = t.mock.fn();
@@ -1000,7 +994,7 @@ describe("TreeView dialogs", () => {
           const source = fixture("source.py", "content");
           const destination = path.join(projectPath, "source.ipy");
           const willMove = t.mock.fn(async () => true);
-          const completed = deferred();
+          const completed = Promise.withResolvers();
           const dialog = track(
             new MoveDialog(source, {
               willMove,
