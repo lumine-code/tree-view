@@ -33,13 +33,20 @@
   font-size: var(--ui-unit);
   background: var(--tree-view-background);
 
-  &.tree-view-loading .tree-view-viewport {
+  &.tree-view-loading .tree-view-viewport > :not(.tree-view-previous) {
     visibility: hidden;
+  }
+
+  .tree-view-previous {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
   }
 
   > .dock-loading {
     position: absolute;
     inset: 0;
+    background: var(--tree-view-background);
 
     &[hidden] {
       display: none;

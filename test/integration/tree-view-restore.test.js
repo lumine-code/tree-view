@@ -139,6 +139,123 @@ describe("TreeView restoring expanded descendants", () => {
     return snapshots;
   }
 
+  async function attachLoadedTree(t) {
+    await conditionPromise(() => treeView.rootsLoadingView.hidden);
+    const stylesheet = lumine.themes.requireStylesheet(
+      path.join(__dirname, "../../styles/main.css"),
+    );
+    t.after(() => {
+      treeView.element.remove();
+      stylesheet.dispose();
+    });
+    treeView.element.style.cssText =
+      "position:fixed;inset:0;width:300px;height:80px;--tree-view-background-color:rgb(24, 25, 26)";
+    globalThis.attachToDOM(treeView.element);
+    treeView.refreshViewportMetrics();
+  }
+
+  it("swaps a fast result without exposing the loading indicator", async (t) => {
+    await attachLoadedTree(t);
+    const stats = await fs.promises.stat(otherProjectPath);
+    const stat = fs.promises.stat.bind(fs.promises);
+    t.mock.method(fs.promises, "stat", (filePath, ...args) =>
+      filePath === otherProjectPath ? Promise.resolve(stats) : stat(filePath, ...args),
+    );
+    lumine.project.setPaths([otherProjectPath]);
+    const restoring = track(treeView.updateRoots());
+    const status = treeView.rootsLoadingView;
+    assert.equal(getComputedStyle(status).opacity, "0");
+    assert.ok(treeView.viewport.querySelector(".tree-view-previous"));
+    await restoring;
+    assert.equal(status.hidden, true);
+    assert.equal(treeView.viewport.querySelector(".tree-view-previous"), null);
+    assert.deepEqual(mountedPaths(), [otherProjectPath]);
+  });
+
+  it("keeps a noninteractive view of the last complete rows through superseded project loads", async (t) => {
+    await expand(fullPath("A"));
+    await attachLoadedTree(t);
+    treeView.setScrollTop(25);
+    const row = treeView.elementForTreeEntry(treeView.treeEntryForPath(fullPath("A")));
+    const top = row.getBoundingClientRect().top;
+    const oldText = treeView.list.textContent;
+    const first = gate();
+    const next = gate();
+    holdDirectoryLoads(
+      t,
+      new Map([
+        [otherProjectPath, [first]],
+        [projectPath, [next]],
+      ]),
+    );
+
+    lumine.project.setPaths([otherProjectPath]);
+    const switching = track(treeView.updateRoots({ [otherProjectPath]: { isExpanded: true } }));
+    const previous = treeView.viewport.querySelector(".tree-view-previous");
+    assert.ok(previous.inert);
+    assert.equal(previous.getAttribute("aria-hidden"), "true");
+    assert.equal(previous.querySelector(".tree-view-root").textContent, oldText);
+    assert.equal(row.isConnected, false);
+    const copy = previous.querySelector("[data-name=A]");
+    assert.equal(treeView.treeEntryForElement(copy), null);
+    assert.equal(getComputedStyle(copy).visibility, "visible");
+    assert.equal(copy.closest(".entry").getBoundingClientRect().top, top);
+    assert.equal(getComputedStyle(treeView.list).visibility, "hidden");
+    await conditionPromise(() => first.started);
+    const status = treeView.rootsLoadingView;
+    for (const animation of status.getAnimations()) animation.finish();
+    assert.equal(getComputedStyle(status).opacity, "1");
+    assert.equal(getComputedStyle(status).backgroundColor, "rgb(24, 25, 26)");
+
+    lumine.project.setPaths([projectPath]);
+    const latest = track(treeView.updateRoots());
+    await conditionPromise(() => next.started);
+    first.resolve();
+    await switching;
+    assert.ok(previous.isConnected);
+    assert.equal(treeView.viewport.querySelectorAll(".tree-view-previous").length, 1);
+    assert.equal(treeView.rootsLoadingView.hidden, false);
+    assert.equal(getComputedStyle(status).opacity, "1");
+    next.resolve();
+    await latest;
+    assert.equal(previous.isConnected, false);
+    assert.equal(treeView.rootsLoadingView.hidden, true);
+    assert.equal(getComputedStyle(treeView.list).visibility, "visible");
+    assert.deepEqual(mountedPaths(), [projectPath, fullPath("A")]);
+  });
+
+  it("releases the previous frame on teardown while a listing is pending", async (t) => {
+    await attachLoadedTree(t);
+    const listing = gate();
+    holdDirectoryLoads(t, new Map([[projectPath, [listing]]]));
+    const restoring = track(treeView.updateRoots());
+    await conditionPromise(() => listing.started);
+    const previous = treeView.viewport.querySelector(".tree-view-previous");
+    assert.ok(previous);
+    await treeView.destroy();
+    assert.equal(previous.isConnected, false);
+    listing.resolve();
+    await restoring;
+    assert.equal(treeView.rootsLoadingView.hidden, true);
+  });
+
+  it("offers the existing add-folders action if all project roots vanished", async (t) => {
+    await attachLoadedTree(t);
+    const stat = fs.promises.stat.bind(fs.promises);
+    t.mock.method(fs.promises, "stat", (filePath, ...args) => {
+      if (filePath !== projectPath && filePath !== otherProjectPath) return stat(filePath, ...args);
+      return Promise.reject(Object.assign(new Error("Missing root"), { code: "ENOENT" }));
+    });
+    await treeView.updateRoots({
+      [projectPath]: { isExpanded: false },
+      [otherProjectPath]: { isExpanded: false },
+    });
+    assert.equal(treeView.rootsLoadingView.hidden, true);
+    assert.equal(treeView.viewport.querySelector(".tree-view-previous"), null);
+    assert.equal(treeView.viewport.hidden, true);
+    assert.ok(treeView.addProjectsView.addProjectsButton.isConnected);
+  });
+
   it("presents a project loading status before exposing restored rows and selection", async (t) => {
     const rootLoad = gate();
     holdDirectoryLoads(t, new Map([[projectPath, [rootLoad]]]));
