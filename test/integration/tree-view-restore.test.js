@@ -334,8 +334,8 @@ describe("TreeView restoring expanded descendants", () => {
     assert.equal(treeView.selectedEntry()?.getPath(), otherProjectPath);
   });
 
-  for (const cancel of [false, true]) {
-    it(`${cancel ? "discards" : "publishes"} the exact offscreen width together with a wide directory`, async (t) => {
+  for (const mode of ["publishes", "filters", "discards"]) {
+    it(`${mode} the exact offscreen width together with a wide directory`, async (t) => {
       await attachLoadedTree(t);
       await expand(fullPath("A"));
       const directory = fullPath("A/closed");
@@ -346,6 +346,14 @@ describe("TreeView restoring expanded descendants", () => {
       const longName = "Żółć 檔案 e\u0301 fi \u{1f4a1}".repeat(12) + ".txt";
       const names = Array.from({ length: 1200 }, (_, i) => `file-${i}.txt`);
       names.push(longName);
+      const visibleCount = names.length;
+      if (mode === "filters") {
+        // Hide complete runs inside one partially visible width probe.
+        const previous = lumine.config.get("core.ignoredNames");
+        t.after(() => lumine.config.set("core.ignoredNames", previous));
+        lumine.config.set("core.ignoredNames", ["*.wide-hidden"]);
+        for (let i = 0; i < 256; i++) names.push(`0-${i}-${"W".repeat(220)}.wide-hidden`);
+      }
       const stat = fs.statSync(fullPath("A/B/one.txt"));
       const { readdir, lstat } = fs.promises;
       t.mock.method(fs.promises, "readdir", async (target, ...args) =>
@@ -376,7 +384,7 @@ describe("TreeView restoring expanded descendants", () => {
       assert.equal(probe.getAttribute("aria-hidden"), "true");
       treeView.expandDirectory(false);
       assert.equal(treeView.selectedEntry(), parent);
-      if (cancel) {
+      if (mode === "discards") {
         parent.collapse();
         await loading;
         assert.equal(probe.isConnected, false);
@@ -386,6 +394,15 @@ describe("TreeView restoring expanded descendants", () => {
         return;
       }
 
+      const publishedWidths = [];
+      if (mode === "filters") {
+        lumine.config.set("tree-view.hideIgnoredNames", true);
+        const render = treeView.renderVisibleRows;
+        t.mock.method(treeView, "renderVisibleRows", function (...args) {
+          render.apply(this, args);
+          if (this.rowWindow) publishedWidths.push(probe.getBoundingClientRect().width);
+        });
+      }
       read.resolve();
       await loading;
       const wide = parent.children.find((entry) => entry.name === longName);
@@ -399,13 +416,19 @@ describe("TreeView restoring expanded descendants", () => {
       reference.appendChild(text);
       treeView.list.appendChild(reference);
       assert.equal(probe.getBoundingClientRect().width, reference.getBoundingClientRect().width);
+      if (mode === "filters") {
+        assert.ok(!probe.textContent.includes(".wide-hidden"));
+        assert.ok(publishedWidths.length > 0);
+        for (const width of publishedWidths)
+          assert.equal(width, reference.getBoundingClientRect().width);
+      }
       reference.remove();
       assert.ok(treeView.scroller.scrollWidth > oldWidth);
       treeView.scrollToEntry(wide, false);
       const row = treeView.elementForTreeEntry(wide);
       assert.equal(row.fileName.textContent, longName);
       assert.equal(row.ariaPosInSet, String(wide.positionInSet));
-      assert.equal(row.ariaSetSize, String(names.length));
+      assert.equal(row.ariaSetSize, String(visibleCount));
       parent.collapse();
       assert.equal(probe.isConnected, false);
       assert.equal(treeView.scroller.scrollWidth, oldWidth);

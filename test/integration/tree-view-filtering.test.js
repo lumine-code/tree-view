@@ -27,6 +27,7 @@ describe("TreeView filtering without rebuilding the tree", () => {
     "tree-view.squashDirectoryNames": false,
     "tree-view.sortMethod": "default",
     "tree-view.sortByBase": true,
+    "tree-view.sortByExtension": false,
     "tree-view.sortFoldersBeforeFiles": true,
     "tree-view.autoReveal": false,
     "tree-view.stickyHeaders": "none",
@@ -169,6 +170,167 @@ describe("TreeView filtering without rebuilding the tree", () => {
   function rowFor(entry) {
     return treeView.rowViews.get(entry)?.element;
   }
+
+  async function trackIgnoredPaths(t, { multipleRoots = false } = {}) {
+    const ignored = new Set();
+    const callbacks = new Set();
+    const checks = new Set();
+    const key = (file) => path.relative(temporaryPath, file).split(path.sep).join("/");
+    const repository = {
+      getWorkingDirectory: () => temporaryPath,
+      getStatusPathKey: key,
+      getStatusSnapshot: () => ({ initialized: true, includesIgnored: true }),
+      getDirectoryStatusSummary: () => null,
+      getPathStatusSummary: () => null,
+      isSubmodule: () => false,
+      isPathIgnoredCached(file) {
+        checks.add(file);
+        for (const root of ignored)
+          if (root === file || file.startsWith(root + path.sep)) return true;
+        return false;
+      },
+      onDidChangeStatusPaths(callback) {
+        callbacks.add(callback);
+        return new Disposable(() => callbacks.delete(callback));
+      },
+    };
+    const getForPath = lumine.repositories.getForPath.bind(lumine.repositories);
+    repositoryLookup = t.mock.method(lumine.repositories, "getForPath", (file) =>
+      file?.startsWith(temporaryPath + path.sep) ? repository : getForPath(file),
+    );
+    t.mock.method(Directory.prototype, "watch", async () => {});
+    if (multipleRoots) t.mock.method(lumine.project, "getPaths", () => [projectPath, pinnedPath]);
+    lumine.config.set("tree-view.hideVcsIgnoredFiles", true);
+    await recreateTree({});
+    if (multipleRoots) {
+      await expand(pinnedPath);
+      await expand(path.join(pinnedPath, "nested"));
+    }
+    checks.clear();
+    function notify(files = [], directories = [], reset = false) {
+      const change = {
+        reset,
+        files: [],
+        directories: [],
+        ignoredFiles: files.map(key),
+        ignoredDirectories: directories.map(key),
+      };
+      for (const callback of callbacks) callback(change);
+    }
+    return { ignored, checks, notify };
+  }
+
+  function expectFullProjection() {
+    const snapshot = () =>
+      treeView.visibleRows.map((entry) => [
+        entry.getPath(),
+        entry.index,
+        entry.positionInSet,
+        entry.setSize,
+        entry.top,
+        entry.subtreeEndIndex,
+      ]);
+    const actual = snapshot();
+    assert.deepEqual(mountedPaths(), visiblePaths());
+    treeView.rebuildVisibleRows();
+    assert.deepEqual(actual, snapshot());
+  }
+
+  it("applies coalesced ignored changes across roots once and keeps the selected anchor", async (t) => {
+    const { ignored, checks, notify } = await trackIgnoredPaths(t, { multipleRoots: true });
+    const first = fullPath("A/item-048.ignored");
+    const second = path.join(pinnedPath, "nested", "inside.txt");
+    const anchor = treeView.treeEntryForPath(fullPath("A/item-050.txt"));
+    const row = rowFor(anchor);
+    treeView.selectEntry(treeView.treeEntryForPath(first));
+    treeView.selectMultipleEntries(anchor);
+    treeView.setScrollTop(anchor.top + 4);
+    await settle();
+    const anchorY = row.getBoundingClientRect().top;
+    const snapshots = observePresentation(t);
+    ignored.add(first);
+    notify([first]);
+    ignored.add(second);
+    notify([second]);
+    await settle();
+    assert.equal(snapshots.length, 1);
+    assert.ok(!snapshots[0].includes(first) && !snapshots[0].includes(second));
+    assert.ok(!checks.has(fullPath("A/item-020.txt")));
+    assert.deepEqual(treeView.getSelectedEntries(), [anchor]);
+    assert.equal(rowFor(anchor), row);
+    expectSameNativePixel(row.getBoundingClientRect().top, anchorY);
+    expectFullProjection();
+    ignored.clear();
+    notify([first, second]);
+    await settle();
+    assert.ok(visiblePaths().includes(first) && visiblePaths().includes(second));
+    expectFullProjection();
+  });
+
+  it("rechecks an expanded ignored subtree on reveal and preserves mixed extension ordering", async (t) => {
+    const { ignored, notify } = await trackIgnoredPaths(t);
+    const parent = await expandHiddenTree();
+    const dir = fullPath("A/hidden-directory");
+    const child = fullPath("A/hidden-directory/nested/deep.txt");
+    const deep = treeView.treeEntryForPath(child);
+    treeView.selectEntry(deep);
+    lumine.config.set("tree-view.sortFoldersBeforeFiles", false);
+    lumine.config.set("tree-view.sortByExtension", true);
+    ignored.add(dir);
+    notify([], [dir]);
+    await settle();
+    assert.equal(deep.index, -1);
+    assert.equal(treeView.selectedEntry(), parent);
+    expectFullProjection();
+
+    ignored.add(child);
+    notify([child]);
+    await settle();
+    ignored.delete(dir);
+    notify([], [dir]);
+    await settle();
+    assert.ok(visiblePaths().includes(dir));
+    assert.ok(!visiblePaths().includes(child));
+    expectFullProjection();
+    ignored.delete(child);
+    notify([child]);
+    await settle();
+    assert.equal(treeView.visibleRows[deep.index], deep);
+    expectFullProjection();
+  });
+
+  it("honours resets, toggles, name filters and new files outside the previous snapshot", async (t) => {
+    const { ignored, notify } = await trackIgnoredPaths(t);
+    const first = fullPath("A/item-048.ignored");
+    const second = fullPath("A/item-049.txt");
+    const added = fullPath("A/new.txt");
+    const branch = treeView.treeEntryForPath(fullPath("A"));
+    ignored.add(first);
+    notify([first]);
+    ignored.add(second);
+    notify([], [], true);
+    await settle();
+    assert.ok(!visiblePaths().includes(first) && !visiblePaths().includes(second));
+    lumine.config.set("tree-view.hideVcsIgnoredFiles", false);
+    ignored.clear();
+    notify([first, second]);
+    await settle();
+    assert.ok(visiblePaths().includes(first) && visiblePaths().includes(second));
+    lumine.config.set("tree-view.hideVcsIgnoredFiles", true);
+    lumine.config.set("tree-view.hideIgnoredNames", true);
+    fs.writeFileSync(added, "new");
+    ignored.add(added);
+    notify([added]);
+    await branch.directory.reloadAsync({ rescan: true });
+    await settle();
+    assert.ok(!visiblePaths().includes(added));
+    ignored.clear();
+    notify([first, added]);
+    await settle();
+    assert.ok(visiblePaths().includes(added));
+    assert.ok(!visiblePaths().includes(first));
+    expectFullProjection();
+  });
 
   function observePresentation(t) {
     const snapshots = [];
