@@ -2,7 +2,7 @@ const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { createRequire } = require("node:module");
-const { CompositeDisposable } = require("lumine");
+const { CompositeDisposable, formatKeystroke } = require("lumine");
 
 function currentPackageRequire() {
   const pack =
@@ -12,15 +12,11 @@ function currentPackageRequire() {
 }
 
 describe("Tree View opening context-menu group", () => {
-  let tree, file, folder, disposables, humanizeKeystroke, previousExternalContextMenu;
+  let tree, file, folder, disposables, previousExternalContextMenu;
 
   beforeEach(async () => {
     lumine.project.setPaths([]);
     const TreeView = currentPackageRequire()("./lib/tree-view");
-    const coreRequire = createRequire(
-      path.join(lumine.application.getResourcePath(), "package.json"),
-    );
-    ({ humanizeKeystroke } = coreRequire("@lumine-code/underscore-plus"));
     tree = new TreeView();
     lumine.workspace.getLeftDock().getActivePane().getElement().appendChild(tree.element);
     globalThis.attachToDOM(lumine.workspace.getElement());
@@ -69,7 +65,7 @@ describe("Tree View opening context-menu group", () => {
     const [binding] = lumine.keymaps.findKeyBindings({ command: item.command, target: element });
     assert.equal(binding?.selector, ".tree-view");
     assert.equal(binding?.keystrokes, "enter");
-    assert.equal(item.keyBindingLabel, humanizeKeystroke("enter"));
+    assert.equal(item.keyBindingLabel, formatKeystroke("enter"));
   };
 
   const expectNoWindowRows = (element) => {
