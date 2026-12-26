@@ -6,6 +6,68 @@ const TreeView = require("../lib/tree-view");
 const TreeEntry = require("../lib/tree-entry");
 const TreeRowWindow = require("../lib/tree-row-window");
 
+function distribution(values) {
+  const sorted = values.toSorted((a, b) => a - b);
+  const percentile = (fraction) => sorted[Math.ceil(sorted.length * fraction) - 1];
+  return {
+    p50: percentile(0.5),
+    p95: percentile(0.95),
+    p99: percentile(0.99),
+    max: sorted.at(-1),
+  };
+}
+
+// Reverse after a short gesture, like scanning around a single file.
+function scanOffset(i, step) {
+  const phase = i % 12;
+  return 1200 + Math.min(phase, 12 - phase) * step;
+}
+
+function prepareScan(tree) {
+  tree.setScrollTop(0);
+  tree.setScrollTop(1200);
+  tree.didScroll(1200, 0);
+  tree.list.getBoundingClientRect();
+}
+
+// Exclude the initial jump and keep observers outside the timed samples.
+function measureChurn(tree, step) {
+  prepareScan(tree);
+  const rows = new MutationObserver(() => {});
+  const sticky = new MutationObserver(() => {});
+  rows.observe(tree.list, { childList: true });
+  sticky.observe(tree.stickyHeaderList, { childList: true, subtree: true, attributes: true });
+  let mounted = 0;
+  let removed = 0;
+  let updates = 0;
+  let stickyWrites = 0;
+  let maximumRows = tree.rowViews.size;
+  const seen = new Set(tree.rowViews.keys());
+  let remounts = 0;
+  try {
+    for (let i = 0; i < 120; i++) {
+      tree.scroller.scrollTop = scanOffset(i, step);
+      tree.scroller.dispatchEvent(new Event("scroll"));
+      const mutations = rows.takeRecords();
+      if (mutations.length) updates++;
+      for (const mutation of mutations) {
+        removed += mutation.removedNodes.length;
+        mounted += mutation.addedNodes.length;
+        for (const row of mutation.addedNodes) {
+          if (seen.has(row.treeEntry)) remounts++;
+          seen.add(row.treeEntry);
+        }
+      }
+      maximumRows = Math.max(maximumRows, tree.rowViews.size);
+      stickyWrites += sticky.takeRecords().length;
+    }
+    return { step, updates, mounted, removed, remounts, maximumRows, stickyWrites };
+  } finally {
+    rows.disconnect();
+    sticky.disconnect();
+  }
+}
+
 // Measure renderer scheduling separately from synchronous layout. rAF
 // intervals do not describe the compositor or physical presentation.
 async function wheelBurst(tree) {
@@ -33,11 +95,11 @@ async function wheelBurst(tree) {
   }
   assert.ok(tree.scroller.scrollTop > 0);
   assert.equal(gaps, 0);
-  intervals.sort((a, b) => a - b);
   return {
     frames: intervals.length,
-    p95: intervals[Math.ceil(intervals.length * 0.95) - 1],
-    max: intervals.at(-1),
+    ...distribution(intervals),
+    over20ms: intervals.filter((ms) => ms > 20).length,
+    over33ms: intervals.filter((ms) => ms > 33).length,
     gaps,
   };
 }
@@ -116,12 +178,15 @@ describe("Tree View scroll workload", () => {
               const samples = [];
               const maximum = tree.maxScrollTop();
               if (!Number.isFinite(maximum) || maximum <= 0) throw new Error("Missing scrollport");
-              for (const step of [12, 144, 480]) {
+              const gestures = [{ step: 12 }, { step: 144 }, { step: 480 }];
+              if (windowed) gestures.push({ step: 24, scan: true });
+              for (const { step, scan } of gestures) {
                 const costs = [];
                 const dispatch = [];
+                if (scan) prepareScan(tree);
                 for (let i = 0; i < 120; i++) {
                   const offset = (i * step) % (2 * maximum);
-                  const top = Math.min(offset, 2 * maximum - offset);
+                  const top = scan ? scanOffset(i, step) : Math.min(offset, 2 * maximum - offset);
                   const before = performance.now();
                   tree.scroller.scrollTop = top;
                   tree.scroller.dispatchEvent(new Event("scroll"));
@@ -131,19 +196,21 @@ describe("Tree View scroll workload", () => {
                   const middle = tree.indexAtOffset(top + tree.scrollportHeight / 2);
                   assert.equal(tree.rowViews.has(rows[middle]), true);
                 }
-                costs.sort((a, b) => a - b);
-                dispatch.sort((a, b) => a - b);
                 samples.push({
                   step,
-                  p95: costs[Math.ceil(costs.length * 0.95) - 1],
-                  dispatch: dispatch[Math.ceil(dispatch.length * 0.95) - 1],
-                  max: costs.at(-1),
+                  scan,
+                  ...distribution(costs),
+                  dispatch: distribution(dispatch).p95,
+                  totalMs: costs.reduce((a, b) => a + b, 0),
                 });
               }
-              const wheel = count === 1620 ? await wheelBurst(tree) : undefined;
+              const churn = windowed
+                ? [12, 24, 144].map((step) => measureChurn(tree, step))
+                : undefined;
+              const wheel = count >= 1620 ? await wheelBurst(tree) : undefined;
               console.log(
                 "TREE_SCROLL=" +
-                  JSON.stringify({ count, windowed, mountMs, nodes, samples, wheel }),
+                  JSON.stringify({ count, windowed, mountMs, nodes, samples, churn, wheel }),
               );
             } finally {
               await tree.destroy();
