@@ -44,6 +44,124 @@ function schedulerForTest() {
 }
 
 describe("RepositoryStatusObserver", () => {
+  it("keeps a replacement subscribed when the last listener disposes reentrantly", () => {
+    const scheduler = schedulerForTest();
+    const listeners = [];
+    const updated = [];
+    let replacement;
+    const repository = {
+      getStatusPathKey: (file) => file,
+      onDidChangeStatusPaths(callback) {
+        listeners.push(callback);
+        return new Disposable(() => {
+          if (!replacement) replacement = observe("new");
+        });
+      },
+    };
+    const observer = new RepositoryStatusObserver({
+      getRepository: () => repository,
+      schedule: (callback) => scheduler.schedule(callback),
+    });
+    const observe = (name) =>
+      observer.observe({ path: "a" }, { onSnapshot: () => updated.push(name) });
+    const original = observe("old");
+    const change = { files: ["a"], directories: [], ignoredFiles: [], ignoredDirectories: [] };
+    listeners[0](change);
+    const { dispose } = original;
+    dispose();
+    dispose();
+    assert.equal(original.repository, null);
+    assert.equal(replacement.repository, repository);
+    assert.equal(listeners.length, 2);
+    listeners[0](change);
+    listeners[1](change);
+    scheduler.runAll();
+    assert.deepEqual(updated, ["new"]);
+    replacement.dispose();
+    listeners[1](change);
+    scheduler.runAll();
+    assert.deepEqual(updated, ["new"]);
+    observer.destroy();
+  });
+
+  it("does not reattach a disposed model if its old owner retires during a reroute", () => {
+    const scheduler = schedulerForTest();
+    let handle;
+    let repository = { onDidChangeStatusSnapshot: () => new Disposable(() => handle.dispose()) };
+    const observer = new RepositoryStatusObserver({
+      getRepository: () => repository,
+      schedule: (callback) => scheduler.schedule(callback),
+    });
+    handle = observer.observe({ path: "a" }, { onSnapshot: () => assert.fail("stale update") });
+    repository = repositoryForTest("new");
+    observer.repositoriesChanged();
+    scheduler.runAll();
+    assert.equal(handle.repository, null);
+    assert.equal(repository.subscriptionCount, 0);
+    observer.destroy();
+  });
+
+  it("uses only fully applied ignore status for the current path, owner and generation", () => {
+    const scheduler = schedulerForTest();
+    let generation = 1;
+    let fail = false;
+    let notify;
+    const repository = {
+      getStatusSnapshot() {
+        if (fail) throw new Error("unavailable");
+        return { generation, initialized: true, includesIgnored: true };
+      },
+      getStatusPathKey: (file) => file,
+      onDidChangeStatusPaths(callback) {
+        notify = callback;
+        return new Disposable();
+      },
+    };
+    const observer = new RepositoryStatusObserver({
+      getRepository: () => repository,
+      schedule: (callback) => scheduler.schedule(callback),
+      batchSize: 1,
+    });
+    const models = ["a", "b"].map((path) => {
+      const model = { path, status: null };
+      model.repositoryStatusRegistration = observer.observe(model, {
+        onSnapshot: () => {
+          model.status = generation === 2 ? "ignored" : null;
+        },
+      });
+      return model;
+    });
+    const query = () => observer.knownIgnoreStatus(repository, "a", models[0]);
+    const publish = (files) =>
+      notify({ generation, files, directories: [], ignoredFiles: [], ignoredDirectories: [] });
+    assert.equal(query(), false);
+    assert.equal(observer.knownIgnoreStatus(repository, "alias", models[0]), undefined);
+    assert.equal(observer.knownIgnoreStatus({}, "a", models[0]), undefined);
+    fail = true;
+    assert.equal(query(), undefined);
+    fail = false;
+    generation++;
+    // The repository publishes the snapshot before the changed paths.
+    assert.equal(query(), undefined);
+    publish(["a", "b"]);
+    scheduler.runNext();
+    assert.equal(query(), undefined);
+    scheduler.runAll();
+    assert.equal(query(), true);
+    // A missed change to a must be recovered even when only b is reported.
+    generation += 2;
+    publish(["b"]);
+    assert.equal(query(), undefined);
+    scheduler.runAll();
+    assert.equal(query(), false);
+    observer.repositoriesChanged();
+    assert.equal(query(), undefined);
+    scheduler.runAll();
+    models[0].repositoryStatusRegistration.dispose();
+    assert.equal(query(), undefined);
+    observer.destroy();
+  });
+
   it("shares one repository subscription and fans snapshots out in bounded batches", () => {
     const repository = repositoryForTest("main");
     const scheduler = schedulerForTest();

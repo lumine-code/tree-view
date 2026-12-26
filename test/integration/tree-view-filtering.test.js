@@ -171,7 +171,8 @@ describe("TreeView filtering without rebuilding the tree", () => {
     return treeView.rowViews.get(entry)?.element;
   }
 
-  async function trackIgnoredPaths(t, { multipleRoots = false } = {}) {
+  async function trackIgnoredPaths(t, { multipleRoots = false, versioned = false } = {}) {
+    let generation = versioned ? 1 : undefined;
     const ignored = new Set();
     const callbacks = new Set();
     const checks = new Set();
@@ -179,7 +180,7 @@ describe("TreeView filtering without rebuilding the tree", () => {
     const repository = {
       getWorkingDirectory: () => temporaryPath,
       getStatusPathKey: key,
-      getStatusSnapshot: () => ({ initialized: true, includesIgnored: true }),
+      getStatusSnapshot: () => ({ initialized: true, includesIgnored: true, generation }),
       getDirectoryStatusSummary: () => null,
       getPathStatusSummary: () => null,
       isSubmodule: () => false,
@@ -208,7 +209,9 @@ describe("TreeView filtering without rebuilding the tree", () => {
     }
     checks.clear();
     function notify(files = [], directories = [], reset = false) {
+      if (versioned) generation++;
       const change = {
+        generation,
         reset,
         files: [],
         directories: [],
@@ -235,6 +238,30 @@ describe("TreeView filtering without rebuilding the tree", () => {
     treeView.rebuildVisibleRows();
     assert.deepEqual(actual, snapshot());
   }
+
+  it("consults Git during a pending update and reuses the current status on the next toggle", async (t) => {
+    const { ignored, checks, notify } = await trackIgnoredPaths(t, { versioned: true });
+    const target = fullPath("A/item-049.txt");
+    const entry = treeView.treeEntryForPath(target);
+    lumine.config.set("tree-view.hideVcsIgnoredFiles", false);
+    ignored.add(target);
+    notify([target]);
+    checks.clear();
+    lumine.config.set("tree-view.hideVcsIgnoredFiles", true);
+    assert.ok(checks.has(target));
+    assert.ok(!visiblePaths().includes(target));
+    await conditionPromise(() => entry.item.status === "ignored");
+    await settle();
+    lumine.config.set("tree-view.hideVcsIgnoredFiles", false);
+    checks.clear();
+    lumine.config.set("tree-view.hideVcsIgnoredFiles", true);
+    assert.ok(!checks.has(target));
+    assert.ok(!visiblePaths().includes(target));
+    ignored.delete(target);
+    notify([target]);
+    await settle();
+    assert.ok(visiblePaths().includes(target));
+  });
 
   it("applies coalesced ignored changes across roots once and keeps the selected anchor", async (t) => {
     const { ignored, checks, notify } = await trackIgnoredPaths(t, { multipleRoots: true });
