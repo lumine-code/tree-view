@@ -144,15 +144,20 @@ describe("project-root drag and drop", () => {
       token: "local-token",
       source: { windowId: 7 },
       items: [
-        { type: "directory", path: "b" },
         { type: "directory", path: "d" },
+        { type: "directory", path: "b" },
+        { type: "directory", path: "no-longer-present" },
       ],
     };
     const dataTransfer = new TestDataTransfer();
     const inspectResult = { kind: "project-roots" };
     t.mock.method(lumine.workspaceDrops, "inspect", () => inspectResult);
-    const readResult = descriptor;
-    t.mock.method(lumine.workspaceDrops, "read", () => readResult);
+    const read = t.mock.method(lumine.workspaceDrops, "read", () => descriptor);
+    read.mock.mockImplementationOnce(() => ({
+      ...descriptor,
+      items: [...descriptor.items, descriptor.items[0]],
+    }));
+    assert.equal(handler.readDescriptor(dataTransfer), null);
     const rollback = t.mock.method(lumine.workspaceDrops, "rollback", async () => true);
     const commit = t.mock.method(lumine.workspaceDrops, "commit", async () => true);
     const getPathsResult2 = paths;
@@ -164,7 +169,10 @@ describe("project-root drag and drop", () => {
       dropEvent(t, treeView.elementForTreeEntry(treeView.roots[3]), dataTransfer),
     );
 
-    globalThis.assertCalledWith(setPaths, ["a", "c", "b", "d"]);
+    assert.deepEqual(
+      setPaths.mock.calls.map((call) => call.arguments),
+      [[["a", "c", "b", "d"], { reorderOnly: true }]],
+    );
     globalThis.assertCalledWith(
       rollback,
       "local-token",
