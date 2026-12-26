@@ -1,0 +1,696 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const os = require("os");
+const path = require("path");
+const { Disposable } = require("lumine");
+const Directory = require("../../lib/directory");
+const fs = require("../../lib/fs-compat");
+
+function nextTurn() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+function statsFor(kind, size = 123) {
+  return {
+    size,
+    atime: new Date(0),
+    birthtime: new Date(1700000000001),
+    ctime: new Date(1700000000002),
+    mtime: new Date(1700000000003),
+    isDirectory: () => kind === "directory",
+    isFile: () => kind === "file",
+    isSymbolicLink: () => kind === "symlink",
+  };
+}
+
+describe("TreeView Directory asynchronous initial loading", () => {
+  let directory;
+  let entries;
+  let pendingGates;
+  let watcherReady;
+  let watcher;
+  let originalSettings;
+  let nativePromises;
+  const directoryPath = path.join(os.tmpdir(), "tree-view-mocked-async");
+  const settings = {
+    "tree-view.sortMethod": "default",
+    "tree-view.sortByBase": true,
+    "tree-view.sortByExtension": false,
+    "tree-view.sortFoldersBeforeFiles": true,
+    "tree-view.squashDirectoryNames": false,
+    "tree-view.hideIgnoredNames": false,
+    "tree-view.hideVcsIgnoredFiles": false,
+  };
+
+  function gate(fallback = []) {
+    let resolvePromise;
+    let rejectPromise;
+    let settled = false;
+    const promise = new Promise((resolve, reject) => {
+      resolvePromise = resolve;
+      rejectPromise = reject;
+    });
+    const pending = {
+      promise,
+      resolve(value = fallback) {
+        if (settled) return;
+        settled = true;
+        resolvePromise(value);
+      },
+      reject(error) {
+        if (settled) return;
+        settled = true;
+        rejectPromise(error);
+      },
+    };
+    pendingGates.push(pending);
+    return pending;
+  }
+
+  function entryForPath(fullPath) {
+    return entries.find((entry) => entry.name === path.basename(fullPath));
+  }
+
+  function isFixturePath(fullPath) {
+    return (
+      typeof fullPath === "string" &&
+      (fullPath === directoryPath || fullPath.startsWith(directoryPath + path.sep))
+    );
+  }
+
+  function mockAsync(method, implementation) {
+    // fs-compat exposes Node's shared promises object. Restrict these mocks
+    // to the fixture so background editor reads retain their real behavior.
+    fs.promises[method].mock.mockImplementation((fullPath, ...args) => {
+      if (isFixturePath(fullPath)) {
+        return implementation(fullPath, ...args);
+      }
+      return nativePromises[method](fullPath, ...args);
+    });
+  }
+
+  function asyncCallCount(method) {
+    return fs.promises[method].mock.calls
+      .map((call) => call.arguments)
+      .filter(([fullPath]) => isFixturePath(fullPath)).length;
+  }
+
+  function createDirectory({ useSyncFS = false, ignoredNames = { matches: () => false } } = {}) {
+    return new Directory({
+      name: "mocked-async",
+      fullPath: directoryPath,
+      isRoot: true,
+      ignoredNames,
+      useSyncFS,
+    });
+  }
+
+  beforeEach((t) => {
+    entries = [{ name: "first.txt", kind: "file" }];
+    pendingGates = [];
+    originalSettings = new Map();
+    for (const [key, value] of Object.entries(settings)) {
+      originalSettings.set(key, lumine.config.get(key));
+      lumine.config.set(key, value);
+    }
+    t.mock.method(lumine.repositories, "getForPath", () => null);
+    const isCaseInsensitiveResult = process.platform === "win32";
+    t.mock.method(fs, "isCaseInsensitive", () => isCaseInsensitiveResult);
+    t.mock.method(fs, "realpath", (fullPath, callback) => callback(null, fullPath));
+    t.mock.method(fs, "realpathSync", (fullPath) => fullPath);
+    t.mock.method(fs, "existsSync", () => true);
+    t.mock.method(fs, "readdirSync", () => entries.map((entry) => entry.name));
+    t.mock.method(fs, "lstatSyncNoException", (fullPath) => {
+      const entry = entryForPath(fullPath);
+      return entry ? statsFor(entry.symlink ? "symlink" : entry.kind) : false;
+    });
+    t.mock.method(fs, "statSyncNoException", (fullPath) => {
+      const entry = entryForPath(fullPath);
+      return entry ? statsFor(entry.kind) : false;
+    });
+    nativePromises = Object.fromEntries(
+      ["readdir", "lstat", "stat", "realpath"].map((method) => [method, fs.promises[method]]),
+    );
+    for (const method of Object.keys(nativePromises)) t.mock.method(fs.promises, method, () => {});
+    mockAsync("readdir", async () => entries.map((entry) => entry.name));
+    mockAsync("lstat", async (fullPath) => {
+      const entry = entryForPath(fullPath);
+      if (!entry) throw Object.assign(new Error("Entry disappeared"), { code: "ENOENT" });
+      return statsFor(entry.symlink ? "symlink" : entry.kind);
+    });
+    mockAsync("stat", async (fullPath) => {
+      const entry = entryForPath(fullPath);
+      if (!entry) throw Object.assign(new Error("Target disappeared"), { code: "ENOENT" });
+      return statsFor(entry.kind);
+    });
+    mockAsync("realpath", async (fullPath) => fullPath);
+    watcherReady = gate(undefined);
+    watcher = {
+      ready: watcherReady.promise,
+      dispose: t.mock.fn(),
+      onDidChange: () => new Disposable(),
+      onDidInvalidate: () => new Disposable(),
+      onDidError: () => new Disposable(),
+    };
+    const watchDirectoryResult = watcher;
+    t.mock.method(lumine.fileWatchClient, "watchDirectory", () => watchDirectoryResult);
+    directory = createDirectory();
+  });
+
+  afterEach(async () => {
+    directory.destroy();
+    for (const pending of pendingGates) pending.resolve();
+    await nextTurn();
+    for (const [key, value] of originalSettings) {
+      if (value === undefined) lumine.config.unset(key);
+      else lumine.config.set(key, value);
+    }
+  });
+
+  it("shares an expansion and publishes children before its watcher is ready", async (t) => {
+    const read = gate();
+    mockAsync("readdir", () => read.promise);
+    const expanded = t.mock.fn();
+    directory.onDidExpand(expanded);
+
+    const firstExpansion = directory.expand();
+    const secondExpansion = directory.expand();
+    const settled = t.mock.fn();
+    firstExpansion.then(settled);
+    assert.equal(secondExpansion, firstExpansion);
+    assert.ok(directory.entries.size === 0);
+    assert.equal(fs.readdirSync.mock.callCount(), 0);
+    assert.equal(fs.lstatSyncNoException.mock.callCount(), 0);
+
+    read.resolve(["first.txt"]);
+    await directory.entriesLoadedPromise;
+    await nextTurn();
+
+    assert.deepEqual(Array.from(directory.entries.keys()), ["first.txt"]);
+    assert.equal(asyncCallCount("readdir"), 1);
+    assert.equal(lumine.fileWatchClient.watchDirectory.mock.callCount(), 1);
+    assert.equal(settled.mock.callCount(), 0);
+    assert.equal(expanded.mock.callCount(), 0);
+
+    watcherReady.resolve();
+    await firstExpansion;
+
+    assert.ok(settled.mock.callCount() > 0);
+    assert.equal(expanded.mock.callCount(), 1);
+  });
+
+  for (const phase of ["readdir", "lstat"]) {
+    for (const action of ["unwatch", "collapse", "destroy"]) {
+      it(`settles ${action} while ${phase} is pending without publishing stale entries`, async (t) => {
+        const pending = gate(phase === "readdir" ? [] : statsFor("file"));
+        mockAsync(phase, () => pending.promise);
+        const added = t.mock.fn();
+        const expanded = t.mock.fn();
+        directory.onDidAddEntries(added);
+        directory.onDidExpand(expanded);
+        const expansion = directory.expand();
+        const settled = t.mock.fn();
+        expansion.then(settled);
+        await nextTurn();
+        assert.ok(asyncCallCount(phase) > 0);
+
+        directory[action]();
+        await flushMicrotasks();
+        assert.ok(settled.mock.callCount() > 0);
+
+        pending.resolve(phase === "readdir" ? ["first.txt"] : statsFor("file"));
+        watcherReady.resolve();
+        await expansion;
+        await nextTurn();
+
+        assert.ok(directory.entries.size === 0);
+        assert.equal(added.mock.callCount(), 0);
+        assert.equal(expanded.mock.callCount(), 0);
+        assert.equal(lumine.fileWatchClient.watchDirectory.mock.callCount(), 0);
+      });
+    }
+  }
+
+  for (const action of ["unwatch", "collapse", "destroy"]) {
+    it(`settles ${action} after children load while watcher readiness remains pending`, async (t) => {
+      const expanded = t.mock.fn();
+      directory.onDidExpand(expanded);
+      const expansion = directory.expand();
+      const settled = t.mock.fn();
+      expansion.then(settled);
+      await directory.entriesLoadedPromise;
+      await nextTurn();
+      const model = directory.entries.get("first.txt");
+      assert.notEqual(model, undefined);
+      assert.equal(lumine.fileWatchClient.watchDirectory.mock.callCount(), 1);
+      assert.equal(settled.mock.callCount(), 0);
+
+      directory[action]();
+      await flushMicrotasks();
+
+      // The fake watcher does not resolve or reject ready on disposal. The
+      // expansion itself must settle without depending on native readiness.
+      assert.ok(settled.mock.callCount() > 0);
+      assert.equal(watcher.dispose.mock.callCount(), 1);
+      assert.equal(model.destroyed, true);
+      assert.ok(directory.entries.size === 0);
+      assert.equal(expanded.mock.callCount(), 0);
+
+      watcherReady.resolve();
+      await expansion;
+      await nextTurn();
+      assert.equal(expanded.mock.callCount(), 0);
+      assert.ok(directory.entries.size === 0);
+    });
+  }
+
+  it("settles collapse while the realpath preceding watcher creation is pending", async (t) => {
+    const realpath = gate(undefined);
+    let resolutionCount = 0;
+    t.mock.method(directory, "loadRealPathPromise", () => {
+      resolutionCount++;
+      return resolutionCount === 1 ? Promise.resolve() : realpath.promise;
+    });
+    const expanded = t.mock.fn();
+    directory.onDidExpand(expanded);
+    const expansion = directory.expand();
+    const settled = t.mock.fn();
+    expansion.then(settled);
+    await directory.entriesLoadedPromise;
+    await nextTurn();
+    assert.equal(resolutionCount, 2);
+    assert.equal(lumine.fileWatchClient.watchDirectory.mock.callCount(), 0);
+    assert.equal(settled.mock.callCount(), 0);
+
+    directory.collapse();
+    await flushMicrotasks();
+    assert.ok(settled.mock.callCount() > 0);
+    assert.ok(directory.entries.size === 0);
+
+    realpath.resolve();
+    await expansion;
+    await nextTurn();
+    assert.equal(lumine.fileWatchClient.watchDirectory.mock.callCount(), 0);
+    assert.equal(expanded.mock.callCount(), 0);
+  });
+
+  for (const action of ["collapse", "destroy"]) {
+    it(`destroys every published model when ${action} occurs in an add handler`, async (t) => {
+      entries = Array.from({ length: 600 }, (_, index) => ({
+        name: `file-${String(index).padStart(3, "0")}.txt`,
+        kind: "file",
+      }));
+      const publications = [];
+      const expanded = t.mock.fn();
+      directory.onDidExpand(expanded);
+      directory.onDidAddEntries((models) => {
+        publications.push(models);
+        if (publications.length === 1) directory[action]();
+      });
+
+      await directory.expand();
+      await nextTurn();
+
+      assert.equal(publications.length, 1);
+      assert.equal(publications[0].length, entries.length);
+      for (const model of publications[0]) assert.equal(model.destroyed, true);
+      assert.ok(directory.entries.size === 0);
+      assert.equal(lumine.fileWatchClient.watchDirectory.mock.callCount(), 0);
+      assert.equal(expanded.mock.callCount(), 0);
+    });
+  }
+
+  it("keeps a re-expansion authoritative when the cancelled read finishes last", async (t) => {
+    const firstRead = gate();
+    const secondRead = gate();
+    const reads = [firstRead.promise, secondRead.promise];
+    mockAsync("readdir", () => reads.shift());
+    const expanded = t.mock.fn();
+    directory.onDidExpand(expanded);
+    const firstExpansion = directory.expand();
+    await nextTurn();
+    directory.collapse();
+
+    entries = [{ name: "fresh.txt", kind: "file" }];
+    const secondExpansion = directory.expand();
+    const secondSettled = t.mock.fn();
+    secondExpansion.then(secondSettled);
+    secondRead.resolve(["fresh.txt"]);
+    await directory.entriesLoadedPromise;
+    await nextTurn();
+    firstRead.resolve(["stale.txt"]);
+    await firstExpansion;
+    await nextTurn();
+
+    assert.deepEqual(Array.from(directory.entries.keys()), ["fresh.txt"]);
+    assert.equal(secondSettled.mock.callCount(), 0);
+    watcherReady.resolve();
+    await secondExpansion;
+    assert.equal(expanded.mock.callCount(), 1);
+    assert.equal(lumine.fileWatchClient.watchDirectory.mock.callCount(), 1);
+  });
+
+  it("keeps a synchronous reload authoritative over an older asynchronous scan", async () => {
+    const read = gate();
+    mockAsync("readdir", () => read.promise);
+    const expansion = directory.expand();
+    await nextTurn();
+
+    entries = [{ name: "fresh.txt", kind: "file" }];
+    directory.reload();
+    const freshModel = directory.entries.get("fresh.txt");
+    assert.notEqual(freshModel, undefined);
+    assert.deepEqual(directory.getEntries(), ["fresh.txt"]);
+
+    read.resolve(["stale.txt"]);
+    watcherReady.resolve();
+    await expansion;
+    await nextTurn();
+
+    assert.deepEqual(Array.from(directory.entries.keys()), ["fresh.txt"]);
+    assert.equal(directory.entries.get("fresh.txt"), freshModel);
+    assert.equal(freshModel.destroyed, false);
+  });
+
+  it("coalesces overlapping refreshes into a final rescan with the latest entries", async (t) => {
+    const firstRead = gate();
+    const latestRead = gate();
+    const reads = [firstRead.promise, latestRead.promise];
+    mockAsync("readdir", () => reads.shift());
+    const firstLoading = directory.reloadAsync();
+    const firstSettled = t.mock.fn();
+    firstLoading.then(firstSettled);
+    await nextTurn();
+
+    entries = [
+      { name: "outdated.txt", kind: "file" },
+      { name: "latest.txt", kind: "file" },
+    ];
+    const latestLoading = directory.reloadAsync({ rescan: true });
+    const overlappingLoading = directory.reloadAsync({ rescan: true });
+    assert.equal(latestLoading, firstLoading);
+    assert.equal(overlappingLoading, firstLoading);
+    await flushMicrotasks();
+    assert.equal(asyncCallCount("readdir"), 1);
+    assert.equal(firstSettled.mock.callCount(), 0);
+
+    firstRead.resolve(["outdated.txt"]);
+    await nextTurn();
+    assert.equal(asyncCallCount("readdir"), 2);
+    assert.equal(firstSettled.mock.callCount(), 0);
+    latestRead.resolve(["latest.txt"]);
+    await latestLoading;
+    const latestModel = directory.entries.get("latest.txt");
+
+    await firstLoading;
+    await nextTurn();
+    assert.equal(asyncCallCount("readdir"), 2);
+    assert.deepEqual(Array.from(directory.entries.keys()), ["latest.txt"]);
+    assert.equal(directory.entries.get("latest.txt"), latestModel);
+  });
+
+  it("starts a fresh rescan queued by the final publication before the first promise settles", async () => {
+    let queuedRefresh;
+    directory.onDidAddEntries(() => {
+      if (queuedRefresh) return;
+      queuedRefresh = Promise.resolve().then(() => {
+        entries.push({ name: "added-after-publication.txt", kind: "file" });
+        return directory.reloadAsync({ rescan: true });
+      });
+    });
+
+    await directory.reloadAsync();
+    assert.notEqual(queuedRefresh, undefined);
+    await queuedRefresh;
+
+    assert.equal(asyncCallCount("readdir"), 2);
+    assert.notEqual(directory.entries.get("first.txt"), undefined);
+    assert.notEqual(directory.entries.get("added-after-publication.txt"), undefined);
+    assert.deepEqual(directory.getEntries(), ["added-after-publication.txt", "first.txt"]);
+  });
+
+  it("preserves sorted order despite out-of-order stats and skips disappearing symlink targets", async () => {
+    entries = [
+      { name: "a10.js", kind: "file" },
+      { name: "z-directory", kind: "directory" },
+      { name: "a2.js", kind: "file" },
+      { name: "folder-link", kind: "directory", symlink: true },
+      { name: "broken-link", kind: "file", symlink: true },
+      { name: "missing.txt", kind: "file" },
+    ];
+    const statGates = new Map(entries.map((entry) => [entry.name, gate(statsFor(entry.kind))]));
+    mockAsync("lstat", (fullPath) => statGates.get(path.basename(fullPath)).promise);
+    mockAsync("stat", async (fullPath) => {
+      if (path.basename(fullPath) === "broken-link") {
+        throw Object.assign(new Error("Symlink target disappeared"), { code: "ENOENT" });
+      }
+      return statsFor("directory", 456);
+    });
+    const targetPath = path.join(directoryPath, "target-directory");
+    mockAsync("realpath", async (fullPath) =>
+      path.basename(fullPath) === "folder-link" ? targetPath : fullPath,
+    );
+    const added = [];
+    directory.onDidAddEntries((models) => added.push(...models));
+    const loading = directory.reloadAsync();
+    await nextTurn();
+    assert.deepEqual(added, []);
+
+    let completedStats = 0;
+    for (const entry of entries.slice().reverse()) {
+      const statGate = statGates.get(entry.name);
+      if (entry.name === "missing.txt") {
+        statGate.reject(Object.assign(new Error("Entry disappeared"), { code: "ENOENT" }));
+      } else {
+        statGate.resolve(statsFor(entry.symlink ? "symlink" : entry.kind));
+      }
+      await flushMicrotasks();
+      completedStats++;
+      if (completedStats < entries.length) assert.deepEqual(added, []);
+    }
+    await loading;
+
+    assert.deepEqual(
+      added.map((entry) => entry.name),
+      ["folder-link", "z-directory", "a2.js", "a10.js"],
+    );
+    for (const [index, entry] of added.entries()) {
+      assert.equal(entry.indexInParentDirectory, index);
+    }
+    const symlink = directory.entries.get("folder-link");
+    assert.equal(symlink.symlink, true);
+    assert.equal(symlink.realPath, targetPath);
+    assert.equal(symlink.stats.size, 456);
+    assert.equal(symlink.stats.mtime, 1700000000003);
+  });
+
+  it("bounds parallel stat requests while allowing more than one to make progress", async (t) => {
+    entries = Array.from({ length: 40 }, (_, index) => ({
+      name: `file-${index}.txt`,
+      kind: "file",
+    }));
+    const outstanding = [];
+    let active = 0;
+    let maximumActive = 0;
+    mockAsync("lstat", () => {
+      const request = gate(statsFor("file"));
+      outstanding.push(request);
+      active++;
+      maximumActive = Math.max(maximumActive, active);
+      return request.promise.then((stat) => {
+        active--;
+        return stat;
+      });
+    });
+    const loading = directory.reloadAsync();
+    const settled = t.mock.fn();
+    loading.then(settled);
+    await nextTurn();
+
+    assert.ok(maximumActive > 1);
+    assert.ok(maximumActive <= 16);
+    assert.ok(asyncCallCount("lstat") < entries.length);
+    for (let round = 0; round <= entries.length && !(settled.mock.callCount() > 0); round++) {
+      for (const request of outstanding.splice(0)) request.resolve(statsFor("file"));
+      await nextTurn();
+    }
+    assert.ok(settled.mock.callCount() > 0);
+    await loading;
+
+    assert.ok(maximumActive <= 16);
+    assert.equal(directory.entries.size, entries.length);
+  });
+
+  it("publishes one complete sorted listing and retains unchanged models on rescan", async () => {
+    const extensions = ["css", "js", "txt"];
+    entries = Array.from({ length: 2400 }, (_, index) => ({
+      name: `file-${String(index).padStart(4, "0")}.${extensions[index % extensions.length]}`,
+      kind: "file",
+    }));
+    const expectedNames = extensions.flatMap((extension) =>
+      entries.filter((entry) => entry.name.endsWith(`.${extension}`)).map((entry) => entry.name),
+    );
+    entries.reverse();
+    lumine.config.set("tree-view.sortByExtension", true);
+    mockAsync("lstat", async () => statsFor("file"));
+    const publications = [];
+    const removed = [];
+    directory.onDidAddEntries((models) => publications.push(models));
+    directory.onDidRemoveEntries((models) => removed.push(models));
+    await directory.reloadAsync();
+    assert.equal(publications.length, 1);
+    assert.deepEqual(
+      publications[0].map((model) => model.name),
+      expectedNames,
+    );
+    for (const [index, model] of publications[0].entries()) {
+      assert.equal(model.indexInParentDirectory, index);
+    }
+    const originalModels = new Map(directory.entries);
+
+    publications.length = 0;
+    await directory.reloadAsync({ rescan: true });
+    assert.deepEqual(publications, []);
+    assert.deepEqual(removed, []);
+    for (const [name, model] of originalModels) {
+      assert.equal(directory.entries.get(name), model);
+    }
+
+    const removedName = entries[0].name;
+    entries = entries.slice(1).concat({ name: "new.txt", kind: "file" });
+    await directory.reloadAsync({ rescan: true });
+    const newModel = directory.entries.get("new.txt");
+    assert.deepEqual(publications, [[newModel]]);
+    assert.deepEqual(removed, [new Set([originalModels.get(removedName)])]);
+    assert.equal(originalModels.get(removedName).destroyed, true);
+    assert.equal(newModel.indexInParentDirectory, entries.length - 1);
+    for (const [name, model] of originalModels) {
+      if (name !== removedName) assert.equal(directory.entries.get(name), model);
+    }
+  });
+
+  it("retains ignored children and publishes the current sort when settings change during a scan", async () => {
+    directory.destroy();
+    directory = createDirectory({
+      ignoredNames: { matches: (fullPath) => path.basename(fullPath) === "ignored.tmp" },
+    });
+    entries = [
+      { name: "a-file.txt", kind: "file" },
+      { name: "z-directory", kind: "directory" },
+      { name: "ignored.tmp", kind: "file" },
+    ];
+    lumine.config.set("tree-view.hideIgnoredNames", true);
+    const read = gate();
+    mockAsync("readdir", () => read.promise);
+    const loading = directory.reloadAsync();
+    await nextTurn();
+
+    lumine.config.set("tree-view.hideIgnoredNames", false);
+    lumine.config.set("tree-view.sortFoldersBeforeFiles", false);
+    lumine.config.set("tree-view.sortByExtension", true);
+    read.resolve(entries.map((entry) => entry.name));
+    await loading;
+    assert.deepEqual(Array.from(directory.entries.keys()), [
+      "ignored.tmp",
+      "a-file.txt",
+      "z-directory",
+    ]);
+    assert.equal(directory.entries.get("ignored.tmp").ignoredByName, true);
+    const originalModels = new Map(directory.entries);
+    for (const [index, entry] of Array.from(directory.entries.values()).entries()) {
+      assert.equal(entry.indexInParentDirectory, index);
+    }
+    const removed = [];
+    directory.onDidRemoveEntries((models) => removed.push(...models));
+
+    lumine.config.set("tree-view.hideIgnoredNames", true);
+    await directory.reloadAsync({ rescan: true });
+    assert.deepEqual(directory.getEntries(), ["ignored.tmp", "a-file.txt", "z-directory"]);
+    for (const [name, model] of originalModels) {
+      assert.equal(directory.entries.get(name), model);
+    }
+    assert.deepEqual(removed, []);
+  });
+
+  it("refreshes retained squashed directories and symlinks without preparing their paths again", async () => {
+    lumine.config.set("tree-view.squashDirectoryNames", true);
+    entries = [
+      { name: "squashed", kind: "directory" },
+      { name: "file-link", kind: "file", symlink: true },
+    ];
+    const squashedPath = path.join(directoryPath, "squashed");
+    const nestedPath = path.join(squashedPath, "nested");
+    const canonicalDirectoryPath = path.join(directoryPath, "canonical-directory");
+    const canonicalFilePath = path.join(directoryPath, "canonical-file.txt");
+    mockAsync("readdir", async (fullPath) => {
+      if (fullPath === directoryPath) return entries.map((entry) => entry.name);
+      if (fullPath === squashedPath) return ["nested"];
+      if (fullPath === nestedPath) return ["first.txt", "second.txt"];
+      throw new Error(`Unexpected directory read: ${fullPath}`);
+    });
+    mockAsync("stat", async (fullPath) => statsFor(fullPath === nestedPath ? "directory" : "file"));
+    mockAsync("realpath", async (fullPath) =>
+      fullPath === nestedPath ? canonicalDirectoryPath : canonicalFilePath,
+    );
+
+    await directory.reloadAsync();
+    const squashed = directory.entries.get("squashed");
+    const symlink = directory.entries.get("file-link");
+    assert.equal(squashed.path, nestedPath);
+    assert.equal(squashed.sourcePath, squashedPath);
+    assert.equal(squashed.realPath, canonicalDirectoryPath);
+    assert.deepEqual(squashed.squashedNames, ["squashed" + path.sep, "nested"]);
+    assert.equal(symlink.realPath, canonicalFilePath);
+    for (const method of Object.keys(nativePromises)) fs.promises[method].mock.resetCalls();
+
+    await directory.reloadAsync({ rescan: true });
+
+    assert.equal(directory.entries.get("squashed"), squashed);
+    assert.equal(directory.entries.get("file-link"), symlink);
+    assert.equal(squashed.path, nestedPath);
+    assert.equal(squashed.sourcePath, squashedPath);
+    assert.equal(squashed.realPath, canonicalDirectoryPath);
+    assert.equal(symlink.realPath, canonicalFilePath);
+    const directoryReads = fs.promises.readdir.mock.calls
+      .map((call) => call.arguments)
+      .filter(([fullPath]) => isFixturePath(fullPath));
+    assert.deepEqual(
+      directoryReads.map(([fullPath]) => fullPath),
+      [directoryPath],
+    );
+    assert.equal(asyncCallCount("lstat"), 2);
+    assert.equal(asyncCallCount("stat"), 1);
+    assert.ok(asyncCallCount("realpath") === 0);
+
+    mockAsync("stat", async () => {
+      throw Object.assign(new Error("Retained symlink target disappeared"), { code: "ENOENT" });
+    });
+    await directory.reloadAsync({ rescan: true });
+    assert.equal(directory.entries.get("squashed"), squashed);
+    assert.equal(directory.entries.has("file-link"), false);
+    assert.equal(symlink.destroyed, true);
+  });
+
+  it("keeps getEntries and reload synchronous when useSyncFS is false", () => {
+    directory.reload();
+
+    assert.notEqual(directory.entries.get("first.txt"), undefined);
+    assert.deepEqual(directory.getEntries(), ["first.txt"]);
+    assert.ok(fs.readdirSync.mock.callCount() > 0);
+    assert.ok(fs.lstatSyncNoException.mock.callCount() > 0);
+    assert.ok(asyncCallCount("readdir") === 0);
+    assert.ok(asyncCallCount("lstat") === 0);
+  });
+
+  it("keeps immediate child creation during expand when useSyncFS is true", async () => {
+    directory.destroy();
+    directory = createDirectory({ useSyncFS: true });
+    const expansion = directory.expand();
+
+    assert.notEqual(directory.entries.get("first.txt"), undefined);
+    assert.ok(fs.readdirSync.mock.callCount() > 0);
+    assert.ok(asyncCallCount("readdir") === 0);
+    watcherReady.resolve();
+    await expansion;
+  });
+});

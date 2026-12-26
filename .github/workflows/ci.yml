@@ -40,7 +40,7 @@ jobs:
         run: npm pack --dry-run
 
   integration:
-    # Run the Jasmine spec suite inside a real Lumine build; the specs exercise
+    # Run the Node integration suite inside a real Lumine build; the specs exercise
     # the editor runtime (text editors, config, and service wiring).
     name: Lumine integration specs on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -53,7 +53,6 @@ jobs:
       run:
         shell: bash
     env:
-      LUMINE_JASMINE_REPORTER: list
       TEMP: ${{ github.workspace }}/tree-view-spec-tmp
       TMP: ${{ github.workspace }}/tree-view-spec-tmp
       TMPDIR: ${{ github.workspace }}/tree-view-spec-tmp
@@ -99,12 +98,12 @@ jobs:
       - name: Install spec dependency packages
         working-directory: lumine
         run: node script/install-spec-packages.js --package ../tree-view --home "$RUNNER_TEMP/tree-view-home" --github-env "$GITHUB_ENV"
-      - name: Run the Jasmine spec suite
+      - name: Run the Node integration suite
         working-directory: lumine
         timeout-minutes: 20
         run: |
           if [[ "$RUNNER_OS" == "Linux" ]]; then
-            xvfb-run --auto-servernum npm start -- --test ../tree-view/spec
+            xvfb-run --auto-servernum node script/test-renderer.js ../tree-view/test/integration
           else
-            npm start -- --test ../tree-view/spec
+            node script/test-renderer.js ../tree-view/test/integration
           fi
