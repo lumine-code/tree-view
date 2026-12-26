@@ -520,6 +520,26 @@ describe("TreeView Directory asynchronous initial loading", () => {
     assert.equal(directory.entries.size, entries.length);
   });
 
+  it("disposes prepared models without publishing a partial wide directory on collapse", async (t) => {
+    entries = Array.from({ length: 600 }, (_, i) => ({ name: `file-${i}.txt`, kind: "file" }));
+    mockAsync("lstat", async () => statsFor("file"));
+    const added = t.mock.fn();
+    directory.onDidAddEntries(added);
+    const create = directory.createEntry.bind(directory);
+    const prepared = [];
+    t.mock.method(directory, "createEntry", (...args) => {
+      const model = create(...args);
+      prepared.push(model);
+      if (prepared.length === 1) queueMicrotask(() => directory.collapse());
+      return model;
+    });
+    await directory.reloadAsync();
+    assert.ok(prepared.length > 0);
+    assert.ok(prepared.every((model) => model.destroyed));
+    assert.equal(directory.entries.size, 0);
+    assert.equal(added.mock.callCount(), 0);
+  });
+
   it("publishes one complete sorted listing and retains unchanged models on rescan", async () => {
     const extensions = ["css", "js", "txt"];
     entries = Array.from({ length: 2400 }, (_, index) => ({

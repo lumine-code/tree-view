@@ -227,6 +227,22 @@ describe("Tree View scrollbar with sticky directory headers", () => {
       assert.equal(treeView.selectedEntry(), treeView.visibleRows.at(-1));
     });
 
+    it("keeps unchanged width measurements when earlier files disappear", () => {
+      const widths = treeView.list.querySelector(".tree-view-widths");
+      const late = Array.from(widths.children).find((block) =>
+        block.textContent.includes(extra[1200].name),
+      );
+      const text = late.firstChild;
+      treeView.applyDirectoryListing(nested, {
+        added: [],
+        removed: new Set(extra.slice(0, 40).map((entry) => entry.item)),
+      });
+      assert.equal(widths.textContent.includes(extra[0].name), false);
+      assert.equal(text.isConnected, true);
+      assert.equal(late.firstChild, text);
+      checkCoverage();
+    });
+
     it("uses the width of an offscreen row, shrinks after removal and returns to normal flow", async () => {
       const wide = extra[800];
       wide.name = "W".repeat(150) + ".jpg";

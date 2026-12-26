@@ -154,6 +154,70 @@ describe("TreeView restoring expanded descendants", () => {
     treeView.refreshViewportMetrics();
   }
 
+  it("presents the initial root headers and then a single complete multi-root listing", async (t) => {
+    await conditionPromise(() => treeView.rootsLoadingView.hidden);
+    const delayed = gate();
+    holdDirectoryLoads(t, new Map([[projectPath, [delayed]]]));
+    const snapshots = observePresentation(t);
+    const restoring = track(
+      treeView.updateRoots({
+        [projectPath]: { isExpanded: true },
+        [otherProjectPath]: { isExpanded: true },
+      }),
+    );
+    await conditionPromise(() => delayed.started);
+    await treeView.roots[1].entriesLoadedPromise;
+    assert.deepEqual(snapshots, [[projectPath, otherProjectPath]]);
+    delayed.resolve();
+    await restoring;
+    assert.deepEqual(snapshots, [
+      [projectPath, otherProjectPath],
+      [projectPath, fullPath("A"), otherProjectPath, path.join(otherProjectPath, "other.txt")],
+    ]);
+  });
+
+  it("can reveal a ready project while another project is still loading", async (t) => {
+    const delayed = gate();
+    holdDirectoryLoads(t, new Map([[projectPath, [delayed]]]));
+    const restoring = track(
+      treeView.updateRoots({
+        [projectPath]: { isExpanded: true },
+        [otherProjectPath]: { isExpanded: true },
+      }),
+    );
+    await conditionPromise(() => delayed.started);
+    const target = path.join(otherProjectPath, "other.txt");
+    await treeView.revealPath(target, { show: false, focus: false });
+    assert.equal(treeView.selectedEntry()?.getPath(), target);
+    assert.ok(mountedPaths().includes(target));
+    delayed.resolve();
+    await restoring;
+    assert.equal(treeView.selectedEntry()?.getPath(), target);
+    assert.ok(mountedPaths().includes(fullPath("A")));
+  });
+
+  it("combines adjacent directory rescans before observers see the refreshed rows", async (t) => {
+    await expand(otherProjectPath);
+    const snapshots = observePresentation(t);
+    const read = gate();
+    let waiting = 0;
+    const oldRead = fs.promises.readdir.bind(fs.promises);
+    t.mock.method(fs.promises, "readdir", (directory, ...args) => {
+      if (directory !== projectPath && directory !== otherProjectPath)
+        return oldRead(directory, ...args);
+      waiting++;
+      return read.promise;
+    });
+    const refreshing = track(
+      Promise.all(treeView.roots.map(({ directory }) => directory.reloadAsync({ rescan: true }))),
+    );
+    await conditionPromise(() => waiting === 2);
+    read.resolve([]);
+    await refreshing;
+    assert.deepEqual(snapshots, [[projectPath, otherProjectPath]]);
+    assert.deepEqual(mountedPaths(), [projectPath, otherProjectPath]);
+  });
+
   it("swaps a fast result without exposing the loading indicator", async (t) => {
     await attachLoadedTree(t);
     const stats = await fs.promises.stat(otherProjectPath);
