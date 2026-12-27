@@ -6,7 +6,7 @@ Read the tree selection or the entry at an event target, find the element for a 
 | ----------- | ----------------------------------------------------------- |
 | Version     | `1.0.0`                                                     |
 | Provided by | `provideTreeViewSelection()` returning selection operations |
-| Consumed by | `consumeTreeViewSelection(treeView)`                        |
+| Consumed by | `consumeTreeViewSelection(provider, delivery)`              |
 | Owner       | `tree-view` (bundled)                                       |
 
 This is how a package acts on "the files the user has selected" — a publish command, a formatter, a linter run, a clipboard operation. The service reads the selection and reveals paths without changing the project folders.
@@ -80,18 +80,25 @@ Unexpected errors surfaced by opening or expanding the tree reject the promise w
 ## Minimal example
 
 ```js
-const { Disposable } = require("lumine");
+const { ServiceSelection } = require("lumine");
 
 module.exports = {
-  consumeTreeViewSelection(treeView) {
-    this.treeView = treeView;
-    return new Disposable(() => (this.treeView = null));
+  activate() {
+    this.tree = new ServiceSelection();
+  },
+
+  consumeTreeViewSelection(provider, delivery) {
+    return this.tree.add(provider, delivery);
   },
 
   formatSelection() {
-    for (const filePath of this.treeView?.selectedPaths() ?? []) {
+    for (const filePath of this.tree.current?.selectedPaths() ?? []) {
       this.format(filePath);
     }
+  },
+
+  deactivate() {
+    this.tree.dispose();
   },
 };
 ```
@@ -112,7 +119,11 @@ Each service object belongs to one package activation and follows the current tr
 
 ## Teardown
 
-Return a `Disposable` from `consumeTreeViewSelection` to drop the provider reference and dispose any subscriptions. After that activation ends, retained methods return an empty snapshot, an empty path array, `null` for a target lookup, `undefined` for a path lookup, a no-op selection subscription or a promise that resolves to `"cancelled"`.
+Create a new `ServiceSelection` on each activation. Return the disposable from `add(provider, delivery)` so Lumine can retire each registration independently. Read `current` when an operation starts. It falls back to the most recent remaining provider, including while another consumer is handling withdrawal.
+
+The optional `ServiceSelection` callback `onDidChange` reports a change of provider. Use the provider's `onDidChangeSelection` to observe changes to the selected entries. Release those subscriptions when their provider disappears.
+
+After the tree activation ends, retained methods return an empty snapshot, an empty path array, `null` for a target lookup, `undefined` for a path lookup, a no-op selection subscription or a promise that resolves to `"cancelled"`.
 
 ## Versioning
 
