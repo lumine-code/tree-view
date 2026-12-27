@@ -3,10 +3,10 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const Directory = require("../../lib/directory");
+const Directory = require("../../lib/entries/directory");
 const TreeView = require("../../lib/tree-view");
-const TreeRowWindow = require("../../lib/tree-row-window");
-const listingBudget = require("../../lib/listing-budget");
+const TreeRowWindow = require("../../lib/rows/tree-row-window");
+const listingBudget = require("../../lib/entries/listing-budget");
 
 describe("TreeView restoring expanded descendants", () => {
   let originalProjectPaths;

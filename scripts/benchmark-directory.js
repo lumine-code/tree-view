@@ -33,12 +33,12 @@ assert(
 );
 const sources = {
   baseline: fs.readFileSync(path.resolve(baselinePath), "utf8"),
-  current: fs.readFileSync(path.join(root, "lib", "directory.js"), "utf8"),
+  current: fs.readFileSync(path.join(root, "lib", "entries", "directory.js"), "utf8"),
 };
 const runtime = require(
   path.join(root, "..", "lumine", "node_modules", "@lumine-code", "event-kit"),
 );
-const fsCompat = require("../lib/fs-compat");
+const fsCompat = require("../lib/operations/fs-compat");
 const defaults = Object.fromEntries(
   Object.entries(require("../package.json").configSchema).map(([key, schema]) => [
     key,
@@ -58,19 +58,25 @@ const bufferStatusObserver = {
   hasModifiedDescendant: () => false,
 };
 function load(source, file, adapter) {
-  const filename = path.join(root, "lib", file);
+  const filename = path.join(root, "lib", "entries", file);
   const compiled = new Module(filename, module);
   compiled.filename = filename;
   compiled.paths = Module._nodeModulePaths(path.dirname(filename));
   const originalRequire = compiled.require.bind(compiled);
   compiled.require = (id) => {
     if (id === "lumine") return runtime;
-    if (id === "./fs-compat") return adapter;
-    if (id === "./helpers") return { repoForPath: () => null };
-    if (id === "./repository-status-observer") return observer;
-    if (id === "./buffer-status-observer") return bufferStatusObserver;
+    if (id === "./fs-compat" || id === "../operations/fs-compat") return adapter;
+    if (id === "./helpers" || id === "../helpers") return { repoForPath: () => null };
+    if (id === "./repository-status-observer" || id === "../status/repository-status-observer")
+      return observer;
+    if (id === "./buffer-status-observer" || id === "../status/buffer-status-observer")
+      return bufferStatusObserver;
     if (id === "./file")
-      return load(fs.readFileSync(path.join(root, "lib", "file.js"), "utf8"), "file.js", adapter);
+      return load(
+        fs.readFileSync(path.join(root, "lib", "entries", "file.js"), "utf8"),
+        "file.js",
+        adapter,
+      );
     return originalRequire(id);
   };
   compiled._compile(source, filename);

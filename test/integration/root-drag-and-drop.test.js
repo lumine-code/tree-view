@@ -1,7 +1,7 @@
 const { describe, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("path");
-const RootDragAndDropHandler = require("../../lib/root-drag-and-drop");
+const RootDragAndDropHandler = require("../../lib/rows/root-drag-and-drop");
 
 class TestDataTransfer {
   constructor() {

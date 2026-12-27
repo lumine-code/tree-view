@@ -5,7 +5,7 @@ const path = require("node:path");
 const os = require("node:os");
 const { Disposable } = require("lumine");
 const TreeView = require("../../lib/tree-view");
-const repositoryStatusObserver = require("../../lib/repository-status-observer");
+const repositoryStatusObserver = require("../../lib/status/repository-status-observer");
 
 describe("TreeView root updates", () => {
   it("replaces the empty start screen before painting the initial project paths", async () => {

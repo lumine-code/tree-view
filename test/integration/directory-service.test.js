@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const os = require("os");
 const path = require("path");
 const { Emitter } = require("lumine");
-const fs = require("../../lib/fs-compat");
+const fs = require("../../lib/operations/fs-compat");
 const TreeViewPackage = require("../../lib/tree-view-package");
 
 describe("tree-view.directory", () => {

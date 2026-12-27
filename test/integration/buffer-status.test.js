@@ -11,10 +11,10 @@ describe("tree entries with unsaved buffers", () => {
 
   beforeEach((t) => {
     // Load the models and their observers from the same package generation.
-    File = require("../../lib/file");
-    Directory = require("../../lib/directory");
-    observer = require("../../lib/buffer-status-observer");
-    routing = require("../../lib/repository-status-observer");
+    File = require("../../lib/entries/file");
+    Directory = require("../../lib/entries/directory");
+    observer = require("../../lib/status/buffer-status-observer");
+    routing = require("../../lib/status/repository-status-observer");
     root = fs.mkdtempSync(path.join(os.tmpdir(), "tree-buffer-status-"));
     filePath = path.join(root, "example.txt");
     fs.writeFileSync(filePath, "original\n");

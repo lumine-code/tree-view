@@ -5,7 +5,7 @@ const os = require("os");
 const path = require("path");
 const { ipcRenderer } = require("electron");
 const TreeView = require("../../lib/tree-view");
-const TreeEntry = require("../../lib/tree-entry");
+const TreeEntry = require("../../lib/rows/tree-entry");
 
 describe("Tree View scrollbar with sticky directory headers", () => {
   let originalPaths, projectPath, fixture, treeView, stylesheet;

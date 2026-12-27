@@ -3,11 +3,11 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const fsCompat = require("../../lib/fs-compat");
-const AddDialog = require("../../lib/add-dialog");
-const MoveDialog = require("../../lib/move-dialog");
-const CopyDialog = require("../../lib/copy-dialog");
-const FileOperationEvents = require("../../lib/file-operation-events");
+const fsCompat = require("../../lib/operations/fs-compat");
+const AddDialog = require("../../lib/dialogs/add-dialog");
+const MoveDialog = require("../../lib/dialogs/move-dialog");
+const CopyDialog = require("../../lib/dialogs/copy-dialog");
+const FileOperationEvents = require("../../lib/operations/file-operation-events");
 
 describe("TreeView dialogs", () => {
   let originalProjectPaths;

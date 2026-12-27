@@ -1,7 +1,7 @@
 const path = require("node:path");
 const { AnimationFrame } = require("lumine");
 const TreeView = require("../../../lib/tree-view");
-const TreeEntry = require("../../../lib/tree-entry");
+const TreeEntry = require("../../../lib/rows/tree-entry");
 
 function item(name) {
   const entryPath = path.join("/root", name);

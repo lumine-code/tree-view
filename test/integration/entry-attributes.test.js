@@ -1,8 +1,8 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("path");
-const TreeEntry = require("../../lib/tree-entry");
-const TreeRowView = require("../../lib/tree-row-view");
+const TreeEntry = require("../../lib/rows/tree-entry");
+const TreeRowView = require("../../lib/rows/tree-row-view");
 
 // `data-name`/`data-path` are the anchor packages register per-file context
 // menus on. They belong on the row, because a context menu is resolved by

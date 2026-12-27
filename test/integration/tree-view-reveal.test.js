@@ -2,7 +2,7 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { Emitter } = require("lumine");
-const Directory = require("../../lib/directory");
+const Directory = require("../../lib/entries/directory");
 const useProjectTree = require("./helpers/project-tree");
 
 describe("TreeView construction", () => {

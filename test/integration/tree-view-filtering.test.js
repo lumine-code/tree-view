@@ -4,8 +4,8 @@ const fs = require("fs");
 const { createRoot, removeRoot } = require("./helpers/file-operations");
 const path = require("path");
 const { Disposable } = require("lumine");
-const Directory = require("../../lib/directory");
-const treeFS = require("../../lib/fs-compat");
+const Directory = require("../../lib/entries/directory");
+const treeFS = require("../../lib/operations/fs-compat");
 const TreeView = require("../../lib/tree-view");
 
 describe("TreeView filtering without rebuilding the tree", () => {

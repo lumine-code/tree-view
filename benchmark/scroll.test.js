@@ -3,8 +3,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const TreeView = require("../lib/tree-view");
-const TreeEntry = require("../lib/tree-entry");
-const TreeRowWindow = require("../lib/tree-row-window");
+const TreeEntry = require("../lib/rows/tree-entry");
+const TreeRowWindow = require("../lib/rows/tree-row-window");
 
 function distribution(values) {
   const sorted = values.toSorted((a, b) => a - b);

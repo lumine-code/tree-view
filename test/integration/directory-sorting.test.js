@@ -3,9 +3,9 @@ const assert = require("node:assert/strict");
 const os = require("os");
 const path = require("path");
 const naturalCompare = require("natural-compare-lite");
-const Directory = require("../../lib/directory");
-const { sortEntries, sortEntriesAsync } = require("../../lib/entry-sorting");
-const fs = require("../../lib/fs-compat");
+const Directory = require("../../lib/entries/directory");
+const { sortEntries, sortEntriesAsync } = require("../../lib/entries/entry-sorting");
+const fs = require("../../lib/operations/fs-compat");
 
 const DATE_VALUES = {
   atime: 0,

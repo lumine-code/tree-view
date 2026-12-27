@@ -173,8 +173,8 @@ it(
       "sortByExtension",
     ])
       lumine.config.set("tree-view." + key, false);
-    const Directory = require("../lib/directory");
-    const files = require("../lib/fs-compat");
+    const Directory = require("../lib/entries/directory");
+    const files = require("../lib/operations/fs-compat");
     const io = files.promises;
     const fileStat = fs.statSync(__filename);
     replace(t, Directory.prototype, "watch", async () => {});

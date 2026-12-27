@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const { createRoot, removeRoot, sourceFile } = require("./helpers/file-operations");
 const path = require("path");
-const FileOperationProcess = require("../../lib/file-operation-process");
+const FileOperationProcess = require("../../lib/operations/file-operation-process");
 
 describe("TreeView file operation process", () => {
   let rootPath;

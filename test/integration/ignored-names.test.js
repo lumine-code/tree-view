@@ -2,7 +2,7 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("path");
 
-const IgnoredNames = require("../../lib/ignored-names");
+const IgnoredNames = require("../../lib/entries/ignored-names");
 
 function matcherFor(ignoredNames) {
   lumine.config.set("core.ignoredNames", ignoredNames);

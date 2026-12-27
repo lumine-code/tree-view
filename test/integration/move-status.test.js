@@ -19,7 +19,7 @@ describe("TreeView Git decorations during a file move", () => {
     lumine.config.set("tree-view.hideVcsIgnoredFiles", false);
 
     // Drive the directory scan and the repository response independently.
-    const Directory = require("../../lib/directory");
+    const Directory = require("../../lib/entries/directory");
     t.mock.method(Directory.prototype, "watch", async () => {});
     const getPathsResult = [root];
     t.mock.method(lumine.project, "getPaths", () => getPathsResult);

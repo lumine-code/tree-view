@@ -15,7 +15,7 @@ const {
   executeMovePlan,
   replacePathSafely,
   setJobCancelled,
-} = require("../../lib/file-operation-worker");
+} = require("../../lib/operations/file-operation-worker");
 
 describe("TreeView file operation worker results", () => {
   let rootPath;

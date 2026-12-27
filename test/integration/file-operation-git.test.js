@@ -5,7 +5,7 @@ const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const { GitRepository } = require("lumine");
-const { movePath } = require("../../lib/file-operation-worker");
+const { movePath } = require("../../lib/operations/file-operation-worker");
 
 describe("TreeView cross-volume Git moves", () => {
   let rootPath;

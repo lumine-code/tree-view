@@ -2,7 +2,7 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { Disposable } = require("lumine");
 
-const { RepositoryStatusObserver } = require("../../lib/repository-status-observer");
+const { RepositoryStatusObserver } = require("../../lib/status/repository-status-observer");
 
 function repositoryForTest(name) {
   const callbacks = new Set();

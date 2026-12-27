@@ -1,6 +1,6 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const FileOperationEvents = require("../../lib/file-operation-events");
+const FileOperationEvents = require("../../lib/operations/file-operation-events");
 
 describe("tree-view.file-operations", () => {
   function stage(t) {

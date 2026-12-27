@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
-const Directory = require("../../lib/directory");
+const Directory = require("../../lib/entries/directory");
 const TreeView = require("../../lib/tree-view");
 
 describe("Tree selection at listing publication", () => {

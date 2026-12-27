@@ -32,8 +32,8 @@ describe("Tree View new file Launcher integration", () => {
     const pack = await lumine.packages.activatePackage("tree-view");
     main = pack.mainModule;
     const currentRequire = createRequire(path.join(pack.path, "package.json"));
-    AddDialog = currentRequire("./lib/add-dialog");
-    fsCompat = currentRequire("./lib/fs-compat");
+    AddDialog = currentRequire("./lib/dialogs/add-dialog");
+    fsCompat = currentRequire("./lib/operations/fs-compat");
     tree = main.getTreeViewInstance();
     await tree.show();
     passiveBeforeActivation =

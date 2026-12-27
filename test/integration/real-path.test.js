@@ -3,9 +3,9 @@ const assert = require("node:assert/strict");
 const os = require("os");
 const path = require("path");
 
-const Directory = require("../../lib/directory");
-const File = require("../../lib/file");
-const fs = require("../../lib/fs-compat");
+const Directory = require("../../lib/entries/directory");
+const File = require("../../lib/entries/file");
+const fs = require("../../lib/operations/fs-compat");
 
 function realPathError(code) {
   return Object.assign(new Error(`${code}: realpath failed`), { code });

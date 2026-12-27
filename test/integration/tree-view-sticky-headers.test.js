@@ -1,6 +1,6 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const TreeRowView = require("../../lib/tree-row-view");
+const TreeRowView = require("../../lib/rows/tree-row-view");
 const {
   entry,
   layout,

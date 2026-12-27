@@ -1,7 +1,7 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { TextBuffer } = require("lumine");
-const Dialog = require("../../lib/dialog");
+const Dialog = require("../../lib/dialogs/dialog");
 
 describe("Tree dialog path budget", () => {
   let dialog;

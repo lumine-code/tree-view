@@ -5,8 +5,8 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-const Directory = require("../../lib/directory");
-const repositoryStatusObserver = require("../../lib/repository-status-observer");
+const Directory = require("../../lib/entries/directory");
+const repositoryStatusObserver = require("../../lib/status/repository-status-observer");
 
 function repositoryFor(
   t,

@@ -3,8 +3,8 @@ const assert = require("node:assert/strict");
 const os = require("os");
 const path = require("path");
 const { Disposable } = require("lumine");
-const Directory = require("../../lib/directory");
-const fs = require("../../lib/fs-compat");
+const Directory = require("../../lib/entries/directory");
+const fs = require("../../lib/operations/fs-compat");
 
 function nextTurn() {
   return new Promise((resolve) => setImmediate(resolve));
