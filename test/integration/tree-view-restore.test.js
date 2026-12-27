@@ -6,6 +6,7 @@ const path = require("path");
 const Directory = require("../../lib/directory");
 const TreeView = require("../../lib/tree-view");
 const TreeRowWindow = require("../../lib/tree-row-window");
+const listingBudget = require("../../lib/listing-budget");
 
 describe("TreeView restoring expanded descendants", () => {
   let originalProjectPaths;
@@ -330,7 +331,7 @@ describe("TreeView restoring expanded descendants", () => {
     assert.equal(treeView.selectedEntry()?.getPath(), otherProjectPath);
   });
 
-  for (const mode of ["publishes", "filters", "discards"]) {
+  for (const mode of ["publishes", "filters", "discards", "cancels"]) {
     it(`${mode} the exact offscreen width together with a wide directory`, async (t) => {
       await attachLoadedTree(t);
       await expand(fullPath("A"));
@@ -387,6 +388,32 @@ describe("TreeView restoring expanded descendants", () => {
         assert.deepEqual(visiblePaths(), oldRows);
         assert.equal(treeView.scroller.scrollWidth, oldWidth);
         read.resolve();
+        return;
+      }
+
+      if (mode === "cancels") {
+        // The models have been committed. A collapse before the next
+        // projection must also invalidate any pending width probes.
+        const presentation = gate();
+        t.mock.method(listingBudget, "pauseIfNeeded", () => {
+          presentation.started = true;
+          return presentation.promise;
+        });
+        read.resolve();
+        await conditionPromise(() => presentation.started);
+        assert.equal(parent.children.length, visibleCount);
+        assert.equal(parent.directory.entries.size, visibleCount);
+        assert.deepEqual(visiblePaths(), oldRows);
+        assert.equal(treeView.scroller.scrollWidth, oldWidth);
+        parent.collapse();
+        await loading;
+        assert.equal(probe.isConnected, false);
+        assert.equal(parent.children.length, 0);
+        presentation.resolve();
+        await new Promise(setImmediate);
+        assert.deepEqual(visiblePaths(), oldRows);
+        assert.equal(treeView.scroller.scrollWidth, oldWidth);
+        assert.equal(treeView.selectedEntry(), parent);
         return;
       }
 

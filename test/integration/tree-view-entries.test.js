@@ -71,14 +71,14 @@ describe("TreeView.treeEntryForPath", () => {
     const root = directory("/root");
     const ignored = directory("/root/ignored");
     const unrelated = directory("/another-root");
-    const entries = new Set([unrelated, root, ignored]);
+    const pinned = { ...directory("/root/ignored/file"), section: {} };
+    const entries = new Set([unrelated, root, ignored, pinned]);
     const tree = {
       treeEntries: entries,
-      projectEntries: entries,
       isEntryFiltered: t.mock.fn((entry) => entry === ignored),
     };
 
-    assert.equal(TreeView.prototype.treeEntryForPath.call(tree, "/root/ignored/file.dat"), root);
+    assert.equal(TreeView.prototype.treeEntryForPath.call(tree, "/root/ignored/file/data"), root);
     assert.deepEqual(globalThis.callArgs(tree.isEntryFiltered), [[root], [ignored]]);
   });
 });
