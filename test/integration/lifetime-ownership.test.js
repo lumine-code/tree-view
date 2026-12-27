@@ -182,7 +182,7 @@ describe("Tree View native lifetime and service ownership", () => {
     ).mainModule.provideBusySignal();
     const view = tree();
     const provider = busy.create();
-    view.operationBusyProvider = provider;
+    view.operationStatusView.busyProvider = provider;
     const payload = { toggle() {} };
     let replacement;
     leases.push(

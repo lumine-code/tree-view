@@ -16,18 +16,43 @@ describe("TreeView construction", () => {
     treeView.setBusySignal({ create: () => provider });
     const sourcePath = path.join("root", "large.bin");
 
-    treeView.beginOperationStatus({ id: 7, operation: "move", sourcePath });
+    treeView.fileOperationProcess.onDidStart({ id: 7, operation: "move", sourcePath });
     globalThis.assertCalledWith(provider.add, "tree-view: Moving large.bin");
 
-    treeView.updateOperationStatus({ id: 7, phase: "copying-to-move" });
+    treeView.fileOperationProcess.onDidProgress({ id: 7, phase: "copying-to-move" });
     globalThis.assertCalledWith(
       provider.changeTitle,
       "tree-view: Copying to move large.bin",
       "tree-view: Moving large.bin",
     );
 
-    treeView.finishOperationStatus();
+    treeView.fileOperationProcess.onDidFinish();
     assert.notEqual(provider.dispose.mock.callCount(), 0);
+  });
+
+  it("releases an indicator rejected during startup and accepts the next operation", (t) => {
+    const tree = createTree();
+    const failure = new Error("Cannot display file progress");
+    const handle = {
+      add() {
+        throw failure;
+      },
+      dispose: t.mock.fn(),
+    };
+    tree.setBusySignal({ create: () => handle });
+    const operation = { id: 8, operation: "copy", sourcePath: "file.txt" };
+    assert.throws(
+      () => tree.fileOperationProcess.onDidStart(operation),
+      (error) => error === failure,
+    );
+    tree.fileOperationProcess.onDidFinish();
+    assert.equal(handle.dispose.mock.callCount(), 1);
+    const next = { add: t.mock.fn(), dispose: t.mock.fn() };
+    tree.setBusySignal({ create: () => next });
+    tree.fileOperationProcess.onDidStart({ ...operation, id: 9 });
+    tree.fileOperationProcess.onDidFinish();
+    assert.equal(next.add.mock.callCount(), 1);
+    assert.equal(next.dispose.mock.callCount(), 1);
   });
 
   it("uses one visibility delay across every job in a queue", (t) => {
@@ -50,16 +75,16 @@ describe("TreeView construction", () => {
     t.mock.method(treeView.fileOperationProcess, "getOperations", () => operations);
 
     t.mock.timers.enable({ apis: ["setTimeout"] });
-    treeView.beginOperationStatus(first);
-    treeView.fileOperationQueueChanged(operations);
+    treeView.fileOperationProcess.onDidStart(first);
+    treeView.fileOperationProcess.onDidChange(operations);
     t.mock.timers.tick(100);
     assert.equal(treeView.operationStatus.hidden, true);
 
     operations = [second];
-    treeView.finishOperationStatus();
+    treeView.fileOperationProcess.onDidFinish();
     second.state = "running";
-    treeView.beginOperationStatus(second);
-    treeView.fileOperationQueueChanged(operations);
+    treeView.fileOperationProcess.onDidStart(second);
+    treeView.fileOperationProcess.onDidChange(operations);
 
     t.mock.timers.tick(149);
     assert.equal(treeView.operationStatus.hidden, true);
@@ -77,26 +102,26 @@ describe("TreeView construction", () => {
     t.mock.method(treeView.fileOperationProcess, "getOperations", () => operations);
 
     t.mock.timers.enable({ apis: ["setTimeout"] });
-    treeView.beginOperationStatus(first);
-    treeView.fileOperationQueueChanged(operations);
+    treeView.fileOperationProcess.onDidStart(first);
+    treeView.fileOperationProcess.onDidChange(operations);
     t.mock.timers.tick(100);
     operations = [second];
-    treeView.finishOperationStatus();
-    treeView.beginOperationStatus(second);
+    treeView.fileOperationProcess.onDidFinish();
+    treeView.fileOperationProcess.onDidStart(second);
     t.mock.timers.tick(100);
     operations = [];
-    treeView.finishOperationStatus();
+    treeView.fileOperationProcess.onDidFinish();
     t.mock.timers.tick(100);
 
     assert.equal(treeView.operationStatus.hidden, true);
-    assert.equal(treeView.operationList.childElementCount, 0);
+    assert.equal(treeView.operationStatusView.list.childElementCount, 0);
   });
 
   it("renders the current operation and queue with cancel buttons", (t) => {
     const treeView = createTree();
     const sourcePath = path.join("root", "large.bin");
     const nextPath = path.join("root", "next.bin");
-    treeView.currentFileOperation = {
+    treeView.operationStatusView.current = {
       id: 1,
       operation: "copy",
       sourcePath,
@@ -128,7 +153,7 @@ describe("TreeView construction", () => {
     t.mock.method(treeView.fileOperationProcess, "cancel", () => true);
     const dispatch = t.mock.method(lumine.commands, "dispatch", () => {});
 
-    treeView.showOperationStatus();
+    treeView.operationStatusView.show();
 
     const rows = treeView.operationStatus.querySelectorAll(".tree-view-operation-row");
     assert.equal(rows.length, 2);
@@ -146,12 +171,12 @@ describe("TreeView construction", () => {
     assert.ok(
       rows[1].querySelector(".tree-view-operation-kind").classList.contains("icon-diff-renamed"),
     );
-    assert.equal(treeView.operationProgressLabel.textContent, "0 / 2");
-    assert.equal(treeView.operationProgress.max, 2);
-    assert.equal(treeView.operationProgress.value, 0);
+    assert.equal(treeView.operationStatusView.progressLabel.textContent, "0 / 2");
+    assert.equal(treeView.operationStatusView.progress.max, 2);
+    assert.equal(treeView.operationStatusView.progress.value, 0);
 
-    const pauseButton = treeView.operationPauseButton;
-    const clearButton = treeView.operationClearButton;
+    const pauseButton = treeView.operationStatusView.pauseButton;
+    const clearButton = treeView.operationStatusView.clearButton;
     assert.ok(pauseButton.classList.contains("icon-playback-pause"));
     assert.ok(clearButton.classList.contains("icon-trashcan"));
     pauseButton.click();
@@ -168,8 +193,8 @@ describe("TreeView construction", () => {
     globalThis.assertCalledWith(treeView.fileOperationProcess.cancel, 2);
 
     treeView.fileOperationProcess.queuePaused = true;
-    treeView.renderOperationStatus();
-    const resumeButton = treeView.operationPauseButton;
+    treeView.operationStatusView.render();
+    const resumeButton = treeView.operationStatusView.pauseButton;
     assert.equal(resumeButton, pauseButton);
     assert.ok(resumeButton.classList.contains("icon-playback-play"));
     resumeButton.click();
