@@ -94,7 +94,7 @@ describe("Tree View native lifetime and service ownership", () => {
   }
 
   for (const [service, method, field] of services.filter(([name]) =>
-    ["launcher", "open-external"].includes(name),
+    ["launcher", "open-external", "busy-signal"].includes(name),
   )) {
     it(`skips ${service} while another consumer is still retiring it`, () => {
       const view = tree();

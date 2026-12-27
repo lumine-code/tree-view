@@ -55,6 +55,24 @@ describe("TreeView construction", () => {
     assert.equal(next.dispose.mock.callCount(), 1);
   });
 
+  it("disposes a reporter withdrawn during creation and keeps the replacement", (t) => {
+    const tree = createTree();
+    const previous = { add: t.mock.fn(), dispose: t.mock.fn() };
+    const next = { add: t.mock.fn(), dispose: t.mock.fn() };
+    tree.setBusySignal({
+      create() {
+        tree.setBusySignal({ create: () => next });
+        return previous;
+      },
+    });
+    tree.fileOperationProcess.onDidStart({ id: 8, operation: "copy", sourcePath: "file.txt" });
+    assert.equal(previous.add.mock.callCount(), 0);
+    assert.equal(previous.dispose.mock.callCount(), 1);
+    assert.equal(next.add.mock.callCount(), 1);
+    tree.fileOperationProcess.onDidFinish();
+    assert.equal(next.dispose.mock.callCount(), 1);
+  });
+
   it("uses one visibility delay across every job in a queue", (t) => {
     const treeView = createTree();
     const first = {
