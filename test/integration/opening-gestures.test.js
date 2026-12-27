@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { createRequire } = require("node:module");
-const { CompositeDisposable } = require("lumine");
+const { CompositeDisposable, ServiceSelection } = require("lumine");
 
 describe("Tree View opening gestures", () => {
   let tree, scratch, first, second, folder, previousPaths, disposables, actions, opening, openFile;
@@ -33,20 +33,21 @@ describe("Tree View opening gestures", () => {
     second = tree.treeEntryForPath(path.join(scratch, "second.txt"));
     folder = tree.treeEntryForPath(path.join(scratch, "folder"));
     actions = [];
-    tree.launcher = {
+    tree.openers = { launcher: new ServiceSelection(), external: new ServiceSelection() };
+    tree.openers.launcher.add({
       async open({ path, pane }) {
         actions.push({ action: "launcher", path, pane });
       },
-    };
-    tree.openExternal = {
+    });
+    tree.openers.external.add({
       async openExternal(path) {
         actions.push({ action: "openExternal", path });
       },
       async showInFolder(path) {
         actions.push({ action: "showInFolder", path });
       },
-    };
-    disposables = new CompositeDisposable();
+    });
+    disposables = new CompositeDisposable(tree.openers.launcher, tree.openers.external);
     for (const [keymapPath, keymap] of pack.keymaps)
       disposables.add(lumine.keymaps.add(keymapPath, keymap));
     openFile = lumine.workspace.open.bind(lumine.workspace);
@@ -274,8 +275,8 @@ describe("Tree View opening gestures", () => {
   });
 
   it("keeps opening gestures passive when their providers are unavailable", (t) => {
-    tree.launcher = null;
-    tree.openExternal = null;
+    tree.openers.launcher.dispose();
+    tree.openers.external.dispose();
     const toggle = t.mock.method(folder, "toggleExpansion");
     const dispatch = t.mock.method(lumine.commands, "dispatch");
     assert.equal(click(nameFor(second), { altKey: true }).defaultPrevented, true);

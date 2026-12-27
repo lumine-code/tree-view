@@ -43,7 +43,9 @@ describe("Tree View native lifetime and service ownership", () => {
     return view;
   }
   function consume(service, method) {
-    const lease = hub.consume(service, "^1.0.0", (payload) => main[method](payload));
+    const lease = hub.consume(service, "^1.0.0", (payload, delivery) =>
+      main[method](payload, delivery),
+    );
     leases.push(lease);
     return lease;
   }
@@ -88,6 +90,30 @@ describe("Tree View native lifetime and service ownership", () => {
       old.dispose();
       assert.equal(main[field], first);
       assert.equal(replacement[field], first);
+    });
+  }
+
+  for (const [service, method, field] of services.filter(([name]) =>
+    ["launcher", "open-external"].includes(name),
+  )) {
+    it(`skips ${service} while another consumer is still retiring it`, () => {
+      const view = tree();
+      const previous = {};
+      const latest = {};
+      let observed;
+      leases.push(
+        hub.consume(service, "^1", (value) => ({
+          dispose() {
+            if (value === latest) observed = view[field];
+          },
+        })),
+      );
+      consume(service, method);
+      leases.push(hub.provide(service, "1.0.0", previous));
+      const replacement = hub.provide(service, "1.0.0", latest);
+      assert.equal(view[field], latest);
+      replacement.dispose();
+      assert.equal(observed, previous);
     });
   }
 
