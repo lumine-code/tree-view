@@ -55,7 +55,7 @@ describe("Tree View scrollbar with sticky directory headers", () => {
   }
 
   it("scrolls the tree from its focus owner without moving the selected entry", () => {
-    lumine.config.set("editor.smoothScrolling", false);
+    lumine.config.set("core.smoothScrolling", false);
     treeView.selectEntry(treeView.roots[0]);
     treeView.focus();
     const port = treeView.scroller;
@@ -78,7 +78,7 @@ describe("Tree View scrollbar with sticky directory headers", () => {
   });
 
   it("stops a pending scroll step when the next selected entry is already visible", async (t) => {
-    lumine.config.set("editor.smoothScrolling", true);
+    lumine.config.set("core.smoothScrolling", true);
     const media = window.matchMedia.bind(window);
     t.mock.method(window, "matchMedia", (query) =>
       query === "(prefers-reduced-motion: reduce)" ? { matches: false } : media(query),
@@ -127,7 +127,7 @@ describe("Tree View scrollbar with sticky directory headers", () => {
     }
 
     it("covers jumps and reversals before paint, including a wheel over sticky headers", async () => {
-      lumine.config.set("editor.smoothScrolling", false);
+      lumine.config.set("core.smoothScrolling", false);
       lumine.config.set("editor.wheelScrollMultiplier", 1);
       checkCoverage();
       for (const deltaY of [530, 12200, 16800, -21200, 32000, -50000]) {
