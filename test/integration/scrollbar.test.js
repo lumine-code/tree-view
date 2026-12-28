@@ -8,9 +8,9 @@ const TreeView = require("../../lib/tree-view");
 const TreeEntry = require("../../lib/rows/tree-entry");
 
 describe("Tree View scrollbar with sticky directory headers", () => {
-  let originalPaths, projectPath, fixture, treeView, stylesheet;
+  let originalPaths, projectPath, fixture, treeView, stylesheet, motion;
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     originalPaths = lumine.project.getPaths();
     projectPath = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tree-rail-")));
     const nested = path.join(projectPath, "source", "nested");
@@ -30,6 +30,12 @@ describe("Tree View scrollbar with sticky directory headers", () => {
     fixture.className = "item-views";
     fixture.style.cssText =
       "position:fixed;left:40px;top:40px;width:320px;height:220px;z-index:10000";
+    // Wheel navigation subscribes to this query when the tree is constructed.
+    const media = window.matchMedia.bind(window);
+    motion = Object.assign(new EventTarget(), { matches: false });
+    t.mock.method(window, "matchMedia", (query) =>
+      query === "(prefers-reduced-motion: reduce)" ? motion : media(query),
+    );
     treeView = new TreeView({});
     treeView.element.style.cssText = "width:100%;height:100%";
     fixture.appendChild(treeView.element);
@@ -77,12 +83,22 @@ describe("Tree View scrollbar with sticky directory headers", () => {
     assert.equal(treeView.selectedEntry(), treeView.roots[0]);
   });
 
-  it("stops a pending scroll step when the next selected entry is already visible", async (t) => {
+  it("scrolls immediately when reduced motion is enabled on an open tree", async () => {
     lumine.config.set("core.smoothScrolling", true);
-    const media = window.matchMedia.bind(window);
-    t.mock.method(window, "matchMedia", (query) =>
-      query === "(prefers-reduced-motion: reduce)" ? { matches: false } : media(query),
-    );
+    treeView.selectEntry(treeView.roots[0]);
+    treeView.focus();
+    motion.matches = true;
+    motion.dispatchEvent(new Event("change"));
+    const height = treeView.getContentViewportHeight();
+    assert.ok(height > 0);
+    await lumine.commands.dispatch(treeView.element, "core:scroll-down");
+    assert.equal(treeView.scrollNavigation.active, false);
+    assert.ok(Math.abs(treeView.scroller.scrollTop - height / 4) <= 1);
+    assert.equal(treeView.selectedEntry(), treeView.roots[0]);
+  });
+
+  it("stops a pending scroll step when the next selected entry is already visible", async () => {
+    lumine.config.set("core.smoothScrolling", true);
     treeView.selectEntry(treeView.roots[0]);
     treeView.focus();
     await lumine.commands.dispatch(treeView.element, "core:scroll-down");
@@ -128,7 +144,7 @@ describe("Tree View scrollbar with sticky directory headers", () => {
 
     it("covers jumps and reversals before paint, including a wheel over sticky headers", async () => {
       lumine.config.set("core.smoothScrolling", false);
-      lumine.config.set("editor.wheelScrollMultiplier", 1);
+      lumine.config.set("core.wheelScrollMultiplier", 1);
       checkCoverage();
       for (const deltaY of [530, 12200, 16800, -21200, 32000, -50000]) {
         const target = treeView.stickyHeaderList.lastElementChild ?? treeView.scroller;
