@@ -94,6 +94,64 @@ describe("tree-view.sorting", () => {
     assert.deepEqual(await sorting.sortPaths(["z/file", "a"]), ["a", "z/file"]);
   });
 
+  it("orders records by project root, nearest nested root, external path and then untitled", async (t) => {
+    const z = path.resolve("z");
+    const a = path.resolve("a");
+    const nested = path.join(z, "inner");
+    const roots = [z, a, nested];
+    t.mock.method(lumine.project, "getPaths", () => roots);
+    const files = [
+      null,
+      path.resolve("other"),
+      path.join(a, "first"),
+      path.join(nested, "a"),
+      path.join(z, "file10"),
+      path.join(z, "file2"),
+      path.join(z, "file2"),
+      null,
+    ];
+    const records = files.map((file, id) => ({ file, id }));
+    const sorted = await sorting.sortProjectPaths(records, { getPath: (item) => item.file });
+    assert.deepEqual(
+      sorted.map((item) => item.id),
+      [5, 6, 4, 2, 3, 1, 0, 7],
+    );
+    assert.equal(sorted[0], records[5]);
+  });
+
+  it("sorts sibling records without changing the array and cancels large requests", async () => {
+    const entries = [
+      { name: "a", kind: "file" },
+      { name: "z", kind: "directory" },
+    ];
+    assert.deepEqual(await sorting.sortEntries(entries), [entries[1], entries[0]]);
+    const controller = new AbortController();
+    const pending = sorting.sortPaths(
+      Array.from({ length: 5000 }, (_, i) => String(i)),
+      { signal: controller.signal },
+    );
+    controller.abort();
+    await assert.rejects(pending, { name: "AbortError" });
+  });
+
+  it("observes root changes only for consumers of project ordering", async (t) => {
+    const projectChanged = t.mock.fn(),
+      relativeChanged = t.mock.fn();
+    const project = sorting.onDidChange(projectChanged, { project: true });
+    const relative = sorting.onDidChange(relativeChanged);
+    const previous = lumine.project.getPaths();
+    try {
+      const root = await globalThis.createTempDirectory("tree-view-order-");
+      lumine.project.setPaths([root]);
+      assert.ok(projectChanged.mock.callCount() > 0);
+      assert.equal(relativeChanged.mock.callCount(), 0);
+    } finally {
+      project.dispose();
+      relative.dispose();
+      lumine.project.setPaths(previous);
+    }
+  });
+
   it("only observes ordering changes and releases each subscription", async (t) => {
     const changed = t.mock.fn();
     const lease = sorting.onDidChange(changed);

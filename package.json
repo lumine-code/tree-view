@@ -213,7 +213,7 @@
   "providedServices": {
     "tree-view.sorting": {
       "versions": {
-        "1.0.0": "provideTreeViewSorting"
+        "1.1.0": "provideTreeViewSorting"
       }
     },
     "tree-view.directory": {
