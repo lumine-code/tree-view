@@ -215,7 +215,7 @@ describe("TreeView construction", () => {
               description: treeView.formatTrashEnabledMessage(),
               detailCollapsed: true,
               detail: `Path: ${paths[0]}\n${errors[0].message}\n\nPath: ${paths[1]}\n${errors[1].message}`,
-              dismissable: true,
+              persistent: true,
             },
           ],
         ]);

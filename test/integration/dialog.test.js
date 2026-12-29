@@ -681,7 +681,7 @@ describe("TreeView dialogs", () => {
           "Failed to copy",
           {
             detail: `Source: ${source}\nDestination: ${destination}\n\n${error.message}`,
-            dismissable: true,
+            persistent: true,
           },
         ],
       ]);

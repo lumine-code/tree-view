@@ -267,7 +267,7 @@ describe("Tree View opening gestures", () => {
         "Unable to run the selected opening action.",
         {
           detail: "Rejected",
-          dismissable: true,
+          persistent: true,
         },
       ],
     ]);
