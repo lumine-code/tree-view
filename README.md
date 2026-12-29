@@ -9,7 +9,7 @@ Fork of [pulsar-edit/pulsar](https://github.com/pulsar-edit/pulsar) (`packages/t
 - **Configurable click behavior**: open files and expand folders on single or double click.
 - **Opening gestures**: choose how to open an entry, open it externally, or reveal it in the file manager.
 - **Flexible sorting**: choose locale-aware or natural sort, list folders before files, and sort files by name or by extension followed by name.
-- **Sticky navigation**: optionally keep the project root, or the root and every expanded ancestor directory, visible while scrolling.
+- **Sticky navigation**: keep the project root and as many expanded ancestors as fit above a full content row while scrolling.
 - **Native clipboard**: copy or cut entries across windows and external applications while preserving platform-specific duplicate names.
 - **Responsive file operations**: copy and move entries in a separate process with a cancellable operation queue.
 - **Language-aware file operations**: let integrations update references before a create, rename, move, copy, or delete proceeds.
@@ -70,6 +70,8 @@ Commands available in `.tree-view-dialog`:
 - `tree-view:confirm-and-open-via-launcher`: create a new file and choose how to open it with Launcher, available only in the new-file dialog.
 
 ## Usage
+
+With Auto Reveal enabled, the tree follows the active file. When another dock tab covers the tree or the dock is hidden, the selection still follows loaded entries. On return, the tree expands only the latest active path and respects any newer selection.
 
 Alt+click opens Launcher for the clicked entry. Ctrl+Alt+click opens entries externally and Shift+Alt+click reveals them in the file manager. Both external gestures act on the whole selection when you click an entry in it. Clicking an unselected entry selects and acts on that entry alone.
 

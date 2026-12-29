@@ -77,6 +77,17 @@ describe("TreeView Directory decorations and Git status", () => {
     temporaryDirectories = [];
   });
 
+  it("recognizes descendants below the filesystem root without matching the root itself", (t) => {
+    const root = path.parse(__dirname).root;
+    directory = createDirectory(t, root, null, { isRoot: true });
+    assert.equal(directory.contains(root), false);
+    assert.equal(directory.contains(__dirname), true);
+    assert.equal(
+      directory.isPathPrefixOf(path.join(root, "docs"), path.join(root, "docs-old")),
+      false,
+    );
+  });
+
   function makeTemporaryDirectory(name) {
     const directoryPath = fs.mkdtempSync(path.join(os.tmpdir(), `${name}-`));
     temporaryDirectories.push(directoryPath);

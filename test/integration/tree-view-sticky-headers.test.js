@@ -11,6 +11,39 @@ const {
 } = require("./helpers/row-layout");
 
 describe("TreeView row model and sticky headers", () => {
+  for (const behavior of ["slide", "unpin"]) {
+    it(`keeps a revealed file clear of pinned ancestors and the horizontal rail with ${behavior}`, (t) => {
+      const tree = stickyHarness(t);
+      tree.stickyHeaderExitBehavior = behavior;
+      tree.regularRowHeight = 24;
+      tree.scrollEndInset = 10;
+      tree.updateStickyHeaderOverlay = () => {};
+      const root = entry(tree, "project", "directory", null, { projectRoot: true });
+      let branch = root;
+      for (let i = 0; i < 5; i++) branch = entry(tree, "folder" + i, "directory", branch);
+      const files = Array.from({ length: 20 }, (_, i) => entry(tree, "item" + i, "file", branch));
+      for (let i = 0; i < 18; i++) entry(tree, "later" + i, "file", root);
+      layout(tree, [root]);
+
+      for (const height of [36, 72, 120, 200, 320, 500]) {
+        tree.scrollportHeight = height;
+        for (const center of [false, true]) {
+          for (const file of [files[0], files[10], files.at(-1)]) {
+            tree.setScrollTop(tree.maxScrollTop());
+            tree.scrollToEntry(file, center);
+            const top = tree.scrollPosition.top;
+            const pinned = tree.getStickyHeaderLayout().height;
+            assert.ok(
+              file.top >= top + pinned,
+              `${file.name} under ${pinned}px of headers at ${height}px`,
+            );
+            assert.ok(file.top + file.height <= top + tree.getContentViewportHeight());
+          }
+        }
+      }
+    });
+  }
+
   it("updates row heights only when the metric probes change", (t) => {
     const treeView = stickyHarness(t);
     treeView.rowMetrics = { isConnected: true };

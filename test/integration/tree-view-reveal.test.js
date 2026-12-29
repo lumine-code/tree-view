@@ -231,11 +231,57 @@ describe("TreeView construction", () => {
   });
 
   describe("revealing on its own, because auto reveal is on", () => {
+    for (const mode of ["dock", "tab"]) {
+      it(`defers automatic expansion while the ${mode} is hidden and follows only the latest tab`, async (t) => {
+        globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
+        const tree = createTree();
+        await tree.show();
+        const dock = lumine.workspace.paneContainerForItem(tree);
+        const pane = lumine.workspace.paneForItem(tree);
+        if (mode === "dock") dock.hide();
+        else
+          pane.activateItem({
+            element: document.createElement("div"),
+            getTitle: () => "Other",
+            getAllowedLocations: () => ["left", "right"],
+          });
+        const paths = [];
+        t.mock.method(tree, "revealActiveFile", () => paths.push(tree.getActivePath()));
+        lumine.config.set("tree-view.autoReveal", true);
+        await lumine.workspace.open(__filename);
+        const latest = path.resolve(__dirname, "tree-view-selection.test.js");
+        await lumine.workspace.open(latest);
+        assert.deepEqual(paths, []);
+        await tree.show();
+        await waitForFrames(() => paths.length > 0, {
+          description: "the active file to be revealed after the tree is shown",
+        });
+        assert.deepEqual(paths, [latest]);
+        assert.equal(lumine.workspace.getCenter().getActivePaneItem().getPath(), latest);
+      });
+    }
+
+    it("respects a newer selection while waiting for a hidden dock", async (t) => {
+      globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
+      const tree = createTree();
+      await tree.show();
+      tree.hide();
+      const reveal = t.mock.method(tree, "revealActiveFile", () => {});
+      lumine.config.set("tree-view.autoReveal", true);
+      await lumine.workspace.open(__filename);
+      tree.selectEntry(tree.roots[0]);
+      await tree.show();
+      await new Promise((resolve) => lumine.views.updateDocument(resolve));
+      assert.equal(reveal.mock.callCount(), 0);
+      assert.equal(tree.selectedEntry(), tree.roots[0]);
+    });
+
     // The reveal follows the active pane item, so it runs on every tab switch
     // rather than on a request. Centring there hauls the tree around behind a
     // user who never asked it to move.
     it("scrolls no further than it takes to bring the row into view", async (t) => {
       const treeView = createTree();
+      await treeView.show();
       t.mock.method(treeView, "revealActiveFile", () => {});
       lumine.config.set("tree-view.autoReveal", true);
 
@@ -250,6 +296,7 @@ describe("TreeView construction", () => {
 
     it("reveals the replacement resource without changing the active item", async (t) => {
       const treeView = createTree();
+      await treeView.show();
       const emitter = new Emitter();
       let filePath = __filename;
       const item = {

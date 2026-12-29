@@ -8,6 +8,110 @@ describe("TreeView construction", () => {
   let treeView;
 
   describe("the selection a package reads", () => {
+    it("publishes only the completed range and leaves retained rows untouched", async (t) => {
+      treeView = createTree();
+      await treeView.roots[0].expand();
+      const [first, anchor, third, fourth] = treeView.visibleRows;
+      treeView.selectRange(anchor, third);
+      const snapshots = [];
+      const subscription = treeView.onDidChangeSelection((state) => snapshots.push(state));
+      t.after(() => subscription.dispose());
+      const sync = t.mock.method(anchor, "syncViews");
+      treeView.selectRange(anchor, fourth);
+      assert.deepEqual(
+        snapshots.map((state) => state.paths),
+        [[anchor.getPath(), third.getPath(), fourth.getPath()]],
+      );
+      assert.equal(sync.mock.callCount(), 0);
+      snapshots.length = 0;
+      treeView.selectRange(anchor, first);
+      assert.deepEqual(
+        snapshots.map((state) => state.paths),
+        [[first.getPath(), anchor.getPath()]],
+      );
+      assert.equal(sync.mock.callCount(), 0);
+      assert.equal(snapshots[0].primary.path, anchor.getPath());
+    });
+
+    it("announces the retained keyboard anchor when selecting all rows", async (t) => {
+      treeView = createTree();
+      await treeView.roots[0].expand();
+      const anchor = treeView.visibleRows[2];
+      treeView.selectEntry(anchor);
+      const snapshots = [];
+      const subscription = treeView.onDidChangeSelection((state) => snapshots.push(state));
+      t.after(() => subscription.dispose());
+      treeView.selectAll();
+      assert.equal(treeView.selectedEntry(), anchor);
+      assert.equal(treeView.getSelectionSnapshot().primary.path, anchor.getPath());
+      assert.equal(snapshots.length, 1);
+      assert.deepEqual(snapshots[0].paths, treeView.selectedPaths());
+    });
+
+    it("releases a keyboard anchor on deselection and starts from the first row", async () => {
+      treeView = createTree();
+      await treeView.roots[0].expand();
+      treeView.selectEntry(treeView.visibleRows[2]);
+      treeView.deselect();
+      assert.equal(treeView.keyboardIndex(), -1);
+      treeView.moveDown();
+      assert.equal(treeView.selectedEntry(), treeView.roots[0]);
+    });
+
+    it("resets the context menu on a plain keyboard move after Shift selection", async () => {
+      treeView = createTree();
+      await treeView.roots[0].expand();
+      treeView.selectEntry(treeView.roots[0]);
+      treeView.extendSelection(1);
+      assert.equal(treeView.multiSelectEnabled(), true);
+      treeView.moveDown();
+      assert.equal(treeView.multiSelectEnabled(), false);
+      assert.equal(treeView.stickyHeaderList.classList.contains("full-menu"), true);
+    });
+
+    it("keeps the active row and published anchor in sync when toggling off another row", async () => {
+      treeView = createTree();
+      await treeView.roots[0].expand();
+      const [, first, second, third] = treeView.visibleRows;
+      treeView.selectEntry(first);
+      treeView.selectMultipleEntries(second);
+      treeView.selectMultipleEntries(third);
+      const target = treeView.elementForTreeEntry(first);
+      for (const type of ["mousedown", "mouseup"]) {
+        target.dispatchEvent(new MouseEvent(type, { bubbles: true, metaKey: true }));
+      }
+      assert.deepEqual(treeView.getSelectedEntries(), [second, third]);
+      assert.equal(treeView.selectedEntry(), third);
+      assert.equal(treeView.getSelectionSnapshot().primary.path, third.getPath());
+      treeView.selectContinuousEntries(second);
+      assert.deepEqual(treeView.getSelectedEntries(), [second, third]);
+    });
+
+    it("matches the active file once without comparing unrelated file names", async (t) => {
+      treeView = createTree();
+      await treeView.revealPath(__filename, { show: false, focus: false });
+      const target = treeView.selectedEntry();
+      const other = [...treeView.treeEntries].find(
+        (entry) => entry.kind === "file" && entry !== target,
+      );
+      assert.ok(other);
+      treeView.selectEntry(other);
+      const lookup = t.mock.method(treeView, "treeEntryForPath");
+      const pathRead = t.mock.method(other, "getPath");
+      const alias = t.mock.method(other, "isPathEqual");
+      const active = t.mock.method(treeView, "getActivePath", () => __filename);
+      treeView.selectActiveFile();
+      assert.equal(treeView.selectedEntry(), target);
+      assert.equal(lookup.mock.callCount(), 1);
+      assert.equal(pathRead.mock.callCount(), 0);
+      assert.equal(alias.mock.callCount(), 0);
+      active.mock.mockImplementation(() => undefined);
+      treeView.selectActiveFile();
+      assert.equal(treeView.selectedEntry(), null);
+      assert.equal(pathRead.mock.callCount(), 0);
+      assert.equal(alias.mock.callCount(), 0);
+    });
+
     it("leaves out the section header, which is a label rather than a path", () => {
       treeView = createTree();
       const section = treeView.addSpecialRoot({

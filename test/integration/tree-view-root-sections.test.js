@@ -1,5 +1,6 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const path = require("node:path");
 const useProjectTree = require("./helpers/project-tree");
 
@@ -205,6 +206,26 @@ describe("TreeView construction", () => {
       assert.equal(section.entries[0].kind, "file");
       assert.equal(section.entries[0].exists, false);
       assert.equal(treeView.treeEntries.has(first), false);
+    });
+
+    it("retires the missing placeholder only once when a pinned file appears", (t) => {
+      const file = path.join(globalThis.createTempDirectory("tree-view-pinned-"), "appeared.js");
+      const section = register({ getEntries: () => [file] });
+      const placeholder = section.entries[0];
+      assert.equal(placeholder.exists, false);
+      treeView.selectEntry(placeholder);
+      const snapshots = [];
+      const listener = treeView.onDidChangeSelection((snapshot) => snapshots.push(snapshot.paths));
+      t.after(() => listener.dispose());
+      const destroy = t.mock.method(placeholder.item, "destroy");
+      fs.writeFileSync(file, "created");
+      section.refresh();
+      assert.equal(destroy.mock.callCount(), 1);
+      assert.notEqual(section.entries[0], placeholder);
+      assert.equal(section.entries[0].exists, true);
+      assert.equal(treeView.treeEntries.has(placeholder), false);
+      assert.equal(treeView.selectedEntry(), section.entries[0]);
+      assert.deepEqual(snapshots, []);
     });
   });
 });

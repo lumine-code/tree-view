@@ -178,6 +178,29 @@ describe("Tree View scrollbar with sticky directory headers", () => {
       assert.equal(extra[700].views.size, 0);
     });
 
+    it("publishes a consecutive refill as one insertion and keeps retained rows connected", () => {
+      const observer = new MutationObserver(() => {});
+      observer.observe(treeView.list, { childList: true });
+      try {
+        treeView.setScrollTop(extra[700].top);
+        const inserted = observer.takeRecords().filter(({ addedNodes }) => addedNodes.length);
+        assert.equal(inserted.length, 1);
+        assert.ok(inserted[0].addedNodes.length > 1);
+        checkCoverage();
+        const retained = treeView.elementForTreeEntry(extra[706]);
+        treeView.setScrollTop(extra[706].top);
+        assert.equal(treeView.elementForTreeEntry(extra[706]), retained);
+        assert.ok(
+          observer
+            .takeRecords()
+            .every(({ removedNodes }) => !Array.from(removedNodes).includes(retained)),
+        );
+        checkCoverage();
+      } finally {
+        observer.disconnect();
+      }
+    });
+
     it("keeps live rows across repeated multi-step reversals and releases them on a jump", () => {
       const scan = () => {
         for (const step of [0, 6, 12, 18, 24, 30, 36, 30, 24, 18, 12, 6, 0]) {
