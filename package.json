@@ -211,6 +211,11 @@
     }
   },
   "providedServices": {
+    "tree-view.sorting": {
+      "versions": {
+        "1.0.0": "provideTreeViewSorting"
+      }
+    },
     "tree-view.directory": {
       "versions": {
         "1.0.0": "provideTreeViewDirectory"

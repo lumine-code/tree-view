@@ -81,6 +81,7 @@ While you drag, the tree keeps rows in place so the folder under the pointer sta
 
 ## Services
 
+- [`tree-view.sorting`](docs/tree-view.sorting.md): provided to sort a list of paths in expanded tree order and observe changes to sorting preferences.
 - [`tree-view.directory`](docs/tree-view.directory.md): provided to list sibling files using the tree's sorting and visibility settings, observe policy changes and watch directory membership.
 - [`tree-view.selection`](docs/tree-view.selection.md): provided to read selected paths and entries at event targets, look up the element for a path, and reveal a path in the tree.
 - [`tree-view.roots`](docs/tree-view.roots.md): provided to let external packages register virtual root sections above the project folders.
