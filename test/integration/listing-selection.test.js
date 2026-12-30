@@ -99,7 +99,10 @@ describe("Tree selection at listing publication", () => {
     const tops = tree.rowTops;
     const layout = t.mock.method(tree, "rebuildVisibleRows");
     const prepare = t.mock.method(root.directory, "prepareView");
-    const paths = [offscreen.getPath(), source];
+    // Cross the metadata concurrency boundary with a mixture of mounted
+    // and offscreen rows, including a width block anchor.
+    const paths = new Set([offscreen.getPath(), source]);
+    for (let i = 0; i < 32; i++) paths.add(path.join(project, `row-${i}.txt`));
     for (const target of paths) {
       const staging = path.join(project, "staging");
       fs.writeFileSync(staging, "replacement");
@@ -107,7 +110,7 @@ describe("Tree selection at listing publication", () => {
     }
     await root.directory.reloadAsync({
       rescan: true,
-      changedNames: new Set(paths.map((target) => path.basename(target))),
+      changedNames: new Set(Array.from(paths, (target) => path.basename(target))),
     });
     const current = tree.treeEntryForPath(offscreen.getPath());
     assert.ok(current !== offscreen && offscreen.file.destroyed, "offscreen model replaced");

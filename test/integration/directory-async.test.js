@@ -441,6 +441,91 @@ describe("TreeView Directory asynchronous initial loading", () => {
     assert.equal(directory.entries.get("file-2").indexInParentDirectory, 0);
   });
 
+  it("limits metadata reads across a wide write burst and publishes replacements together", async () => {
+    entries = Array.from({ length: 720 }, (_, i) => ({ name: `file-${i}`, kind: "file" }));
+    let active = 0;
+    let peak = 0;
+    let replace = 0;
+    mockAsync("lstat", async (target) => {
+      peak = Math.max(peak, ++active);
+      await Promise.resolve();
+      active--;
+      const index = Number(path.basename(target).slice(5));
+      return { ...statsFor("file"), ino: index < replace ? 2 : 1 };
+    });
+    await directory.reloadAsync();
+    const before = new Map(directory.entries);
+    const publications = [];
+    directory.onDidChangeEntries((change) => publications.push(change));
+    const changedNames = new Set(
+      entries
+        .slice(0, 512)
+        .map(({ name }) => name)
+        .reverse(),
+    );
+    const refresh = () => directory.reloadAsync({ rescan: true, changedNames });
+    peak = 0;
+    fs.promises.readdir.mock.resetCalls();
+    fs.promises.lstat.mock.resetCalls();
+    await refresh();
+    assert.equal(publications.length, 0);
+    replace = 96;
+    await refresh();
+    assert.equal(peak, 16);
+    assert.equal(asyncCallCount("readdir"), 0);
+    assert.equal(asyncCallCount("lstat"), 1024);
+    assert.equal(publications.length, 1);
+    assert.equal(publications[0].sameSlots, true);
+    assert.equal(publications[0].added.length, replace);
+    for (const [i, file] of publications[0].added.entries()) {
+      assert.equal(file.indexInParentDirectory, i);
+      assert.ok(before.get(file.name).destroyed);
+    }
+    assert.ok(before.get("file-511") === directory.entries.get("file-511"), "write retained");
+    replace = 600;
+    for (const { name } of entries.slice(512, 600)) changedNames.add(name);
+    await refresh();
+    assert.equal(asyncCallCount("lstat"), 1624);
+    assert.equal(asyncCallCount("readdir"), 1);
+    assert.equal(publications.length, 2);
+    assert.equal(publications[1].sameSlots, false);
+    assert.equal(publications[1].added.length, 504);
+  });
+
+  it("enumerates a deletion burst without probing vanished files and resumes named writes", async () => {
+    let change;
+    watcher.onDidChange = (callback) => {
+      change = callback;
+      return new Disposable();
+    };
+    entries = Array.from({ length: 200 }, (_, i) => ({ name: `file-${i}`, kind: "file" }));
+    await directory.reloadAsync();
+    const watching = directory.watch();
+    await nextTurn();
+    fs.promises.readdir.mock.resetCalls();
+    fs.promises.lstat.mock.resetCalls();
+    change(
+      entries.splice(0, 80).map(({ name }) => ({
+        action: "deleted",
+        path: path.join(directoryPath, name),
+      })),
+    );
+    await conditionPromise(() => directory.entries.size === 120, "removed the missing rows");
+    assert.equal(asyncCallCount("lstat"), 0);
+    change(
+      entries.map(({ name }) => ({ action: "updated", path: path.join(directoryPath, name) })),
+    );
+    await conditionPromise(
+      () => !directory.watchReloadTimer && !directory.listingTask,
+      "finished writes",
+    );
+    assert.equal(asyncCallCount("lstat"), 120);
+    assert.equal(asyncCallCount("readdir"), 1);
+    directory.collapse();
+    watcherReady.resolve();
+    await watching;
+  });
+
   it("handles coalesced kind changes and restores full coverage on invalidation", async (t) => {
     let change, invalidate;
     watcher.onDidChange = (callback) => {
