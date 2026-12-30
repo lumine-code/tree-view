@@ -376,6 +376,10 @@ describe("TreeView Directory asynchronous initial loading", () => {
     const latestRead = gate();
     const reads = [firstRead.promise, latestRead.promise];
     mockAsync("readdir", () => reads.shift());
+    const publications = [];
+    directory.onDidChangeEntries(({ added }) =>
+      publications.push(added.map((entry) => entry.name)),
+    );
     const firstLoading = directory.reloadAsync();
     const firstSettled = t.mock.fn();
     firstLoading.then(firstSettled);
@@ -406,6 +410,123 @@ describe("TreeView Directory asynchronous initial loading", () => {
     assert.equal(asyncCallCount("readdir"), 2);
     assert.deepEqual(Array.from(directory.entries.keys()), ["latest.txt"]);
     assert.equal(directory.entries.get("latest.txt"), latestModel);
+    assert.deepEqual(publications, [["latest.txt"]]);
+  });
+
+  it("checks a write without listing siblings and reads only new or changed names on a wide refresh", async () => {
+    entries = Array.from({ length: 600 }, (_, i) => ({ name: `file-${i}`, kind: "file" }));
+    await directory.reloadAsync();
+    const retained = directory.entries.get("file-0");
+    const old = directory.entries.get("file-2");
+    fs.promises.readdir.mock.resetCalls();
+    fs.promises.lstat.mock.resetCalls();
+    await directory.reloadAsync({ rescan: true, changedNames: new Set(["file-0"]) });
+    assert.equal(asyncCallCount("readdir"), 0);
+    assert.equal(asyncCallCount("lstat"), 1);
+    fs.promises.lstat.mock.resetCalls();
+    entries[1].name = "renamed";
+    entries[2].kind = "directory";
+    entries.push({ name: "also-new", kind: "file" });
+    await directory.reloadAsync({
+      rescan: true,
+      changedNames: new Set(["file-1", "renamed", "file-2"]),
+    });
+    assert.equal(asyncCallCount("readdir"), 1);
+    assert.equal(asyncCallCount("lstat"), 3);
+    assert.ok(directory.entries.get("file-0") === retained, "untouched model survives");
+    assert.ok(directory.entries.get("file-2") instanceof Directory);
+    assert.ok(old.destroyed);
+    assert.equal(directory.entries.has("file-1"), false);
+    assert.ok(directory.entries.has("also-new"));
+    assert.equal(directory.entries.get("file-2").indexInParentDirectory, 0);
+  });
+
+  it("handles coalesced kind changes and restores full coverage on invalidation", async (t) => {
+    let change, invalidate;
+    watcher.onDidChange = (callback) => {
+      change = callback;
+      return new Disposable();
+    };
+    watcher.onDidInvalidate = (callback) => {
+      invalidate = callback;
+      return new Disposable();
+    };
+    const access = fs.promises.access;
+    t.mock.method(fs.promises, "access", async (target, ...args) => {
+      if (target !== directoryPath) return access(target, ...args);
+    });
+    entries.push({ name: "second.txt", kind: "file" });
+    watcherReady.resolve();
+    await directory.expand();
+    await conditionPromise(
+      () => directory.listingGeneration >= 2 && !directory.listingTask,
+      "initial watch reconciliation",
+    );
+    const target = path.join(directoryPath, "first.txt");
+    const before = directory.entries.get("first.txt");
+    entries[0].kind = "directory";
+    change([{ action: "updated", path: target }]);
+    await conditionPromise(
+      () => directory.entries.get("first.txt") instanceof Directory,
+      "coalesced file-to-directory replacement",
+    );
+    assert.ok(before.destroyed);
+    entries[1].kind = "directory";
+    change([{ action: "updated", path: target }]);
+    invalidate({ reason: "queue-overflow" });
+    await conditionPromise(
+      () => directory.entries.get("second.txt") instanceof Directory,
+      "invalidation supersedes a named read",
+    );
+    directory.collapse();
+    change([{ action: "updated", path: target }]);
+    assert.equal(directory.watchReloadTimer, null);
+    assert.equal(directory.entries.size, 0);
+  });
+
+  it("combines a replacement and a second named refresh while metadata is pending", async () => {
+    entries.push({ name: "second.txt", kind: "file" });
+    await directory.reloadAsync();
+    const started = gate();
+    const release = gate();
+    let held = false;
+    mockAsync("lstat", async (fullPath) => {
+      if (!held) {
+        held = true;
+        started.resolve();
+        await release.promise;
+        return statsFor("file");
+      }
+      return statsFor(entryForPath(fullPath).kind);
+    });
+    const loading = directory.reloadAsync({ rescan: true, changedNames: new Set(["first.txt"]) });
+    await started.promise;
+    entries[0].kind = entries[1].kind = "directory";
+    const next = directory.reloadAsync({ rescan: true, changedNames: new Set(["second.txt"]) });
+    release.resolve();
+    await Promise.all([loading, next]);
+    for (const model of directory.entries.values()) assert.ok(model instanceof Directory);
+  });
+
+  it("retains a complete listing on transient I/O errors and removes a genuinely missing file", async () => {
+    await directory.reloadAsync();
+    const retained = directory.entries.get("first.txt");
+    const locked = async () => {
+      throw Object.assign(new Error("locked"), { code: "EBUSY" });
+    };
+    mockAsync("readdir", locked);
+    await directory.reloadAsync({ rescan: true });
+    assert.ok(directory.entries.get("first.txt") === retained, "directory read was inconclusive");
+    mockAsync("readdir", async () => ["first.txt"]);
+    mockAsync("lstat", locked);
+    await directory.reloadAsync({ rescan: true, changedNames: new Set(["first.txt"]) });
+    assert.ok(directory.entries.get("first.txt") === retained, "metadata read was inconclusive");
+    mockAsync("lstat", async () => {
+      throw Object.assign(new Error("gone"), { code: "ENOENT" });
+    });
+    await directory.reloadAsync({ rescan: true, changedNames: new Set(["first.txt"]) });
+    assert.ok(retained.destroyed);
+    assert.equal(directory.entries.size, 0);
   });
 
   it("starts a fresh rescan queued by the final publication before the first promise settles", async () => {

@@ -41,6 +41,42 @@ describe("Tree selection at listing publication", () => {
     fs.rmSync(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
 
+  it("keeps the mounted selected row and its label through an atomic save", async () => {
+    const previous = tree.treeEntryForPath(source);
+    const row = tree.elementForTreeEntry(previous);
+    const label = row.fileName;
+    const changes = [];
+    tree.onDidChangeSelection(({ paths }) => changes.push(paths));
+    tree.focus();
+    const focus = document.activeElement;
+    let mutations = 0;
+    const observer = new MutationObserver((records) => {
+      mutations += records.length;
+    });
+    observer.observe(tree.list, { childList: true, subtree: true });
+    try {
+      const staging = path.join(project, "staging");
+      fs.writeFileSync(staging, "replacement");
+      fs.renameSync(staging, source);
+      await root.directory.reloadAsync({
+        rescan: true,
+        changedNames: new Set([path.basename(source)]),
+      });
+      const current = tree.treeEntryForPath(source);
+      assert.ok(previous.file.destroyed && current !== previous, "file identity was replaced");
+      assert.ok(tree.elementForTreeEntry(current) === row, "same row");
+      assert.ok(row.isConnected && row.fileName === label, "same label");
+      assert.ok(row.file === current.file && row.treeEntry === current, "current model");
+      assert.ok(!previous.views.has(tree.rowViews.get(current)), "released old view binding");
+      assert.ok(document.activeElement === focus, "focus stayed in the tree");
+      assert.ok(tree.selectedEntry() === current, "selection follows the file");
+      assert.deepEqual(changes, []);
+      assert.equal(mutations + observer.takeRecords().length, 0);
+    } finally {
+      observer.disconnect();
+    }
+  });
+
   for (const first of ["shell", "listing"]) {
     it(`hands the selection to the parent only when the row disappears (${first} first)`, async (t) => {
       const row = tree.entryForPath(source);
