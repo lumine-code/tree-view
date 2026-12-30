@@ -590,6 +590,41 @@ describe("TreeView Directory asynchronous initial loading", () => {
     assert.equal(directory.entries.size, 0);
   });
 
+  it("enumerates changed spelling and sibling links but skips inventory for plain replacements", async () => {
+    let ino = 1;
+    mockAsync("lstat", async (target) => ({
+      ...statsFor(entryForPath(target)?.symlink ? "symlink" : "file"),
+      ino,
+    }));
+    await directory.reloadAsync();
+    const refresh = () =>
+      directory.reloadAsync({ rescan: true, changedNames: new Set(["first.txt"]) });
+    const original = directory.entries.get("first.txt");
+    fs.promises.readdir.mock.resetCalls();
+    ino++;
+    await refresh();
+    assert.equal(asyncCallCount("readdir"), 0);
+    assert.ok(original.destroyed);
+    assert.equal(directory.entries.get("first.txt").stats.ino, ino);
+
+    entries.push({ name: "link", kind: "file", symlink: true });
+    await directory.reloadAsync();
+    ino++;
+    fs.promises.readdir.mock.resetCalls();
+    await refresh();
+    assert.equal(asyncCallCount("readdir"), 1);
+    entries.pop();
+    await directory.reloadAsync();
+    assert.equal(directory.symlinkCount, 0);
+    entries[0].name = "FIRST.txt";
+    mockAsync("realpath", async (target) =>
+      target === directoryPath ? target : path.join(directoryPath, "FIRST.txt"),
+    );
+    ino++;
+    await refresh();
+    assert.deepEqual([...directory.entries.keys()], ["FIRST.txt"]);
+  });
+
   it("starts a fresh rescan queued by the final publication before the first promise settles", async () => {
     let queuedRefresh;
     directory.onDidAddEntries(() => {

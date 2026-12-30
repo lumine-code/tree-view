@@ -123,6 +123,25 @@ describe("TreeView drop targets and selection", () => {
     assert.deepEqual(globalThis.callArgs(tree.pastePaths), [[[entries[4].getPath()], "cut", old]]);
   });
 
+  it("retires a dragged file when a named refresh finds a replacement at the same path", async () => {
+    const root = tree.roots[0];
+    const file = path.join(project, "dragged.txt");
+    fs.writeFileSync(file, "first");
+    await root.directory.reloadAsync();
+    const previous = tree.treeEntryForPath(file);
+    const row = tree.elementForTreeEntry(previous);
+    tree.selectEntry(previous);
+    drag("dragstart", row);
+    const staging = path.join(project, "staging");
+    fs.writeFileSync(staging, "replacement");
+    fs.renameSync(staging, file);
+    await root.directory.reloadAsync({ rescan: true, changedNames: new Set(["dragged.txt"]) });
+    assert.ok(previous.retired && row.isConnected, "old drag source retired in place");
+    drag("drop", rows[0]);
+    assert.equal(tree.pastePaths.mock.callCount(), 0);
+    assert.ok(tree.treeEntryForPath(file) !== previous, "new file owns a different entry");
+  });
+
   for (const index of [0, 4]) {
     it(`rejects a replacement ${index ? "source" : "destination"} even before a scan`, () => {
       tree.selectEntry(entries[4]);

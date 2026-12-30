@@ -77,6 +77,68 @@ describe("Tree selection at listing publication", () => {
     }
   });
 
+  it("replaces selected and offscreen files without rebuilding a wide or hidden tree", async (t) => {
+    const stylesheet = lumine.themes.requireStylesheet(
+      path.resolve(__dirname, "../../styles/main.css"),
+    );
+    t.after(() => stylesheet.dispose());
+    tree.element.style.cssText = "position:fixed;inset:0;width:300px;height:340px";
+    for (let i = 0; i < 700; i++) fs.writeFileSync(path.join(project, `row-${i}.txt`), "x");
+    await root.directory.reloadAsync();
+    await globalThis.waitForFrames(
+      () => tree.scroller.clientHeight > 0 && tree.scrollportHeight === tree.scroller.clientHeight,
+    );
+    const rowWindow = tree.rowWindow;
+    const offscreen = [...rowWindow.widthBlocks.keys()].findLast(
+      (entry) => entry.file && !tree.rowViews.has(entry),
+    );
+    assert.ok(offscreen, "fixture has an unmounted width block anchor");
+    const block = rowWindow.widthBlocks.get(offscreen);
+    const selected = tree.treeEntryForPath(source);
+    const row = tree.elementForTreeEntry(selected);
+    const tops = tree.rowTops;
+    const layout = t.mock.method(tree, "rebuildVisibleRows");
+    const prepare = t.mock.method(root.directory, "prepareView");
+    const paths = [offscreen.getPath(), source];
+    for (const target of paths) {
+      const staging = path.join(project, "staging");
+      fs.writeFileSync(staging, "replacement");
+      fs.renameSync(staging, target);
+    }
+    await root.directory.reloadAsync({
+      rescan: true,
+      changedNames: new Set(paths.map((target) => path.basename(target))),
+    });
+    const current = tree.treeEntryForPath(offscreen.getPath());
+    assert.ok(current !== offscreen && offscreen.file.destroyed, "offscreen model replaced");
+    assert.ok(!rowWindow.widthBlocks.has(offscreen));
+    assert.ok(rowWindow.widthBlocks.get(current) === block, "width block transferred");
+    assert.ok(!tree.rowViews.has(current), "offscreen file stayed unmounted");
+    assert.ok(tree.visibleRows[current.index] === current, "current visible slot");
+    assert.ok(
+      tree.selectedEntry() !== selected && selected.file.destroyed,
+      "selected model replaced",
+    );
+    assert.ok(tree.elementForTreeEntry(tree.selectedEntry()) === row, "same selected row");
+    assert.ok(tree.rowTops === tops, "same geometry");
+    await tree.hide();
+    fs.writeFileSync(path.join(project, "staging"), "hidden replacement");
+    fs.renameSync(path.join(project, "staging"), source);
+    await root.directory.reloadAsync({
+      rescan: true,
+      changedNames: new Set([path.basename(source)]),
+    });
+    assert.equal(layout.mock.callCount(), 0);
+    assert.equal(prepare.mock.callCount(), 0);
+    await tree.show();
+    assert.ok(tree.entryForPath(source) === row, "same row after reveal");
+    assert.ok(
+      row.file === root.directory.entries.get(path.basename(source)),
+      "latest file after reveal",
+    );
+    assert.deepEqual(tree.selectedPaths(), [source]);
+  });
+
   for (const first of ["shell", "listing"]) {
     it(`hands the selection to the parent only when the row disappears (${first} first)`, async (t) => {
       const row = tree.entryForPath(source);
