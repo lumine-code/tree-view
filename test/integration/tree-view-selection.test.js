@@ -1,6 +1,7 @@
 const { describe, it, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
+const TreeEntry = require("../../lib/rows/tree-entry");
 const useProjectTree = require("./helpers/project-tree");
 
 describe("TreeView construction", () => {
@@ -105,11 +106,57 @@ describe("TreeView construction", () => {
       assert.equal(lookup.mock.callCount(), 1);
       assert.equal(pathRead.mock.callCount(), 0);
       assert.equal(alias.mock.callCount(), 0);
+      active.mock.mockImplementation(() => path.join(__dirname, "missing-file.js"));
+      treeView.selectActiveFile();
+      assert.ok(treeView.selectedEntry() === target.parent, "nearest directory is selected");
+      active.mock.mockImplementation(() => path.resolve(__dirname, "../../../outside.txt"));
+      treeView.selectActiveFile();
+      assert.equal(treeView.selectedEntry(), null);
+      assert.equal(pathRead.mock.callCount(), 0);
+      assert.equal(alias.mock.callCount(), 0);
       active.mock.mockImplementation(() => undefined);
       treeView.selectActiveFile();
       assert.equal(treeView.selectedEntry(), null);
       assert.equal(pathRead.mock.callCount(), 0);
       assert.equal(alias.mock.callCount(), 0);
+    });
+
+    it("resolves aliases without scanning ordinary siblings on misses and releases removed roots", async (t) => {
+      treeView = createTree();
+      await treeView.roots[0].expand();
+      const folder = path.resolve(__dirname, "../../../linked");
+      const real = path.resolve(__dirname, "../../../canonical");
+      const directory = { path: folder, entries: new Map(), listingOrder: {} };
+      const parent = treeView.registerTreeEntry(
+        new TreeEntry(treeView, { item: directory, kind: "directory", projectRoot: true }),
+      );
+      function add(name, target, symlink = false) {
+        const file = {
+          name,
+          path: path.join(folder, name),
+          realPath: path.join(real, target),
+          symlink,
+          indexInParentDirectory: parent.children.length,
+          isPathEqual(candidate) {
+            return candidate === this.path || candidate === this.realPath;
+          },
+        };
+        directory.entries.set(name, file);
+        const row = treeView.createFileTreeEntry(file, parent);
+        parent.children.push(row);
+        return row;
+      }
+      const file = add("file.txt", "file.txt");
+      const link = add("shortcut", "other.txt", true);
+      const read = t.mock.method(file, "getPath");
+      assert.equal(treeView.treeEntryForPath(path.join(real, "missing.txt")), null);
+      assert.equal(read.mock.callCount(), 0);
+      assert.ok(treeView.treeEntryForPath(file.file.realPath) === file, "canonical parent");
+      assert.ok(treeView.treeEntryForPath(link.file.realPath) === link, "file link");
+      treeView.unregisterTreeEntry(parent);
+      assert.equal(treeView.treeEntryForPath(file.file.realPath), null);
+      assert.ok(!treeView.aliasParents.has(parent));
+      assert.ok(!treeView.pathCandidates.has(link));
     });
 
     it("leaves out the section header, which is a label rather than a path", () => {

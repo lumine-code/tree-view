@@ -142,6 +142,69 @@ describe("Tree View scrollbar with sticky directory headers", () => {
       }
     }
 
+    it("publishes one projection and selection when collapsing a large selected subtree", async (t) => {
+      const root = treeView.roots[0];
+      treeView.selectRange(extra[0], extra.at(-1));
+      const changes = [];
+      const observer = treeView.onDidChangeSelection(({ paths }) => changes.push(paths));
+      t.after(() => observer.dispose());
+      const rebuild = t.mock.method(treeView, "rebuildVisibleRows");
+      root.collapse(true);
+      assert.equal(rebuild.mock.callCount(), 1);
+      assert.deepEqual(changes, [[projectPath]]);
+      assert.ok(treeView.selectedEntry() === root, "the collapsed root owns selection");
+      assert.equal(treeView.treeEntries.size, 1);
+      await root.expand();
+      assert.equal(root.children[0].isExpanded, false);
+      assert.equal(treeView.visibleRows.length, 2);
+    });
+
+    for (const reset of [false, true]) {
+      it(`restores the first visible frame after hidden edits with reset=${reset}`, async (t) => {
+        fixture.style.width = "130px";
+        await settle();
+        const anchor = extra[740];
+        treeView.setScrollTop(anchor.top + 5);
+        treeView.setScrollLeft(24);
+        await settle();
+        const left = treeView.scroller.scrollLeft;
+        const offset = treeView.scroller.scrollTop - anchor.top;
+        assert.ok(Math.abs(offset - 5) <= 1);
+        assert.ok(left > 0);
+        const row = treeView.elementForTreeEntry(anchor);
+        const render = t.mock.method(treeView, "renderVisibleRows");
+        treeView.setDockVisible(true);
+        treeView.setDockVisible(false);
+        fixture.style.display = "none";
+        if (!reset) await settle();
+        for (const removed of extra.slice(0, 3)) {
+          treeView.applyDirectoryListing(nested, { added: [], removed: new Set([removed.item]) });
+        }
+        treeView.scroller.dispatchEvent(new Event("scroll"));
+        assert.equal(render.mock.callCount(), 0);
+        assert.equal(treeView.scrollPosition.top, anchor.top + offset);
+        if (reset) {
+          treeView.setScrollTop(0);
+          treeView.setScrollLeft(0);
+        }
+        fixture.style.display = "";
+        treeView.setDockVisible(true);
+        const check = () => {
+          checkCoverage();
+          assert.ok(Math.abs(treeView.scroller.scrollTop - (reset ? 0 : anchor.top + offset)) <= 1);
+          assert.equal(treeView.scroller.scrollLeft, reset ? 0 : left);
+          assert.equal(treeView.stickyHeaderList.childElementCount, reset ? 0 : 3);
+          if (!reset)
+            assert.ok(treeView.elementForTreeEntry(anchor) === row, "anchor stayed mounted");
+        };
+        await new Promise(requestAnimationFrame);
+        check();
+        await settle();
+        check();
+        assert.equal(render.mock.callCount(), 1);
+      });
+    }
+
     it("covers jumps and reversals before paint, including a wheel over sticky headers", async () => {
       lumine.config.set("core.smoothScrolling", false);
       lumine.config.set("core.wheelScrollMultiplier", 1);
@@ -298,6 +361,26 @@ describe("Tree View scrollbar with sticky directory headers", () => {
       checkCoverage();
     });
 
+    it("keeps the window mounted when a temporary file crosses the layout threshold", () => {
+      // Three ancestors plus 254 files. Drop one file and put it back
+      // without changing the viewport or rebuilding offscreen icons.
+      nested.children = extra.slice(0, 254);
+      treeView.rebuildVisibleRows();
+      treeView.setScrollTop(extra[130].top);
+      const views = [...treeView.rowViews];
+      const temporary = nested.children.pop();
+      for (let i = 0; i < 3; i++) {
+        treeView.rebuildVisibleRows();
+        checkCoverage();
+        nested.children.push(temporary);
+        treeView.rebuildVisibleRows();
+        checkCoverage();
+        nested.children.pop();
+      }
+      for (const [entry, view] of views)
+        assert.ok(treeView.rowViews.get(entry) === view, "retained row and icon");
+    });
+
     it("uses the width of an offscreen row, shrinks after removal and returns to normal flow", async () => {
       const wide = extra[800];
       wide.name = "W".repeat(150) + ".jpg";
@@ -334,6 +417,7 @@ describe("Tree View scrollbar with sticky directory headers", () => {
     for (const element of [treeView.list, treeView.stickyHeaderLayer])
       observer.observe(element, { childList: true, attributes: true, subtree: true });
     const depth = t.mock.method(headers[1].style, "setProperty");
+    const sync = t.mock.method(headers[1].treeRowView, "sync");
     const icons = t.mock.method(lumine.icons, "applyTo");
     try {
       for (let i = 1; i <= 100; i++) {
@@ -343,6 +427,7 @@ describe("Tree View scrollbar with sticky directory headers", () => {
       assert.equal(treeView.scrollPosition.top, 400);
       assert.deepEqual(observer.takeRecords(), []);
       assert.equal(depth.mock.callCount(), 0);
+      assert.equal(sync.mock.callCount(), 0);
       assert.equal(icons.mock.callCount(), 0);
       assert.deepEqual(Array.from(treeView.stickyHeaderList.children), headers);
     } finally {

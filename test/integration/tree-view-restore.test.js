@@ -152,6 +152,49 @@ describe("TreeView restoring expanded descendants", () => {
     treeView.refreshViewportMetrics();
   }
 
+  it("keeps the selected row and its screen offset while projects are added and reordered", async (t) => {
+    await expand(fullPath("A"));
+    await expand(fullPath("A/B"));
+    await attachLoadedTree(t);
+    if (treeView.measureRowHeights()) treeView.rebuildVisibleRows();
+    const target = treeView.treeEntryForPath(fullPath("A/B/one.txt"));
+    treeView.selectEntry(target);
+    treeView.setScrollTop(target.top - 28);
+    const row = treeView.elementForTreeEntry(target);
+    const top = row.getBoundingClientRect().top;
+    const changes = [];
+    const subscription = treeView.onDidChangeSelection((state) => changes.push(state.paths));
+    t.after(() => subscription.dispose());
+    const update = t.mock.method(treeView, "updateRoots");
+    const added = path.join(temporaryPath, "added");
+    fs.mkdirSync(added);
+    fs.writeFileSync(path.join(added, "new.txt"), "new");
+    const delayed = gate();
+    holdDirectoryLoads(t, new Map([[added, [delayed]]]));
+    const check = () => {
+      assert.ok(treeView.selectedEntry() === target, "selection retained");
+      assert.ok(treeView.elementForTreeEntry(target) === row && row.isConnected, "row retained");
+      assert.ok(Math.abs(row.getBoundingClientRect().top - top) <= 1, "same physical row position");
+      assert.equal(treeView.rootsLoadingView.hidden, true);
+      assert.deepEqual(changes, []);
+    };
+    lumine.project.setPaths([added, projectPath, otherProjectPath]);
+    await conditionPromise(() => delayed.started);
+    check();
+    delayed.resolve();
+    await update.mock.calls.at(-1).result;
+    await new Promise(requestAnimationFrame);
+    check();
+    lumine.project.setPaths([otherProjectPath, projectPath]);
+    await Promise.resolve();
+    await update.mock.calls.at(-1).result;
+    check();
+    assert.deepEqual(
+      treeView.roots.map((root) => root.getPath()),
+      [otherProjectPath, projectPath],
+    );
+  });
+
   it("presents the initial root headers and then a single complete multi-root listing", async (t) => {
     await conditionPromise(() => treeView.rootsLoadingView.hidden);
     const delayed = gate();
