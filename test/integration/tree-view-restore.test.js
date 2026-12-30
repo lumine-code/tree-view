@@ -152,6 +152,45 @@ describe("TreeView restoring expanded descendants", () => {
     treeView.refreshViewportMetrics();
   }
 
+  it("publishes recursive siblings together while their watchers start in bounded groups", async (t) => {
+    await expand(fullPath("A"));
+    const parent = treeView.treeEntryForPath(fullPath("A/closed"));
+    for (let i = 0; i < 12; i++) {
+      fs.mkdirSync(fullPath("A/closed/branch-" + i));
+      fs.writeFileSync(fullPath("A/closed/branch-" + i + "/leaf.txt"), "");
+    }
+    const ready = gate();
+    let waiting = 0;
+    t.mock.method(Directory.prototype, "watch", async function () {
+      if (this.name.startsWith("branch-")) {
+        waiting++;
+        await ready.promise;
+      }
+    });
+    const callbacks = [];
+    const owner = {
+      requestAnimationFrame: (fn) => callbacks.push(fn),
+      cancelAnimationFrame() {},
+    };
+    const schedule = treeView.expansionFrame.schedule.bind(treeView.expansionFrame);
+    t.mock.method(treeView.expansionFrame, "schedule", (_, callback) => schedule(owner, callback));
+    const render = t.mock.method(treeView, "renderVisibleRows");
+    const opening = track(parent.expand(true));
+    await conditionPromise(() => waiting === 8, "eight pending directory watchers");
+    assert.equal(callbacks.length, 1);
+    assert.equal(render.mock.callCount(), 0);
+    callbacks[0]();
+    assert.equal(render.mock.callCount(), 1);
+    assert.equal(treeView.visibleRows.filter((row) => row.name === "leaf.txt").length, 8);
+    ready.resolve();
+    await opening;
+    assert.equal(waiting, 12);
+    assert.equal(treeView.visibleRows.filter((row) => row.name === "leaf.txt").length, 12);
+    assert.equal(render.mock.callCount(), 2);
+    callbacks.at(-1)();
+    assert.equal(render.mock.callCount(), 2);
+  });
+
   it("keeps the selected row and its screen offset while projects are added and reordered", async (t) => {
     await expand(fullPath("A"));
     await expand(fullPath("A/B"));

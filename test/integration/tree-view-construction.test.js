@@ -8,6 +8,22 @@ const useProjectTree = require("./helpers/project-tree");
 describe("TreeView construction", () => {
   const createTree = useProjectTree();
 
+  it("releases projected rows and selection when a destroyed tree is still referenced", async () => {
+    const tree = createTree();
+    await tree.roots[0].expand();
+    tree.selectAll();
+    assert.ok(tree.visibleRows.length > 1);
+    await tree.destroy();
+    assert.equal(tree.visibleRows.length, 0);
+    assert.deepEqual(tree.rowTops, [0]);
+    assert.equal(tree.roots.length, 0);
+    assert.equal(tree.treeEntries.size, 0);
+    assert.equal(tree.selectedEntries.size, 0);
+    assert.equal(tree.getSelectionSnapshot().count, 0);
+    assert.equal(tree.rowViews.size, 0);
+    assert.equal(tree.stickyHeaderEntries.length, 0);
+  });
+
   it("mounts project rows inside the scroller and keeps stickies outside it", () => {
     const treeView = createTree();
 

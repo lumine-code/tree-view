@@ -174,6 +174,31 @@ describe("TreeView construction", () => {
 
       assert.deepEqual(treeView.selectedPaths(), [__filename]);
     });
+
+    it("reconciles a selected batch by model slot without rescanning earlier siblings", async (t) => {
+      treeView = createTree();
+      await treeView.roots[0].expand();
+      const root = treeView.roots[0];
+      const files = root.children.filter((child) => child.file);
+      assert.ok(files.length > 3);
+      const untouched = files.shift();
+      const reads = t.mock.method(untouched, "getPath");
+      treeView.selectedEntries.clear();
+      for (const current of files) {
+        const retired = new TreeEntry(treeView, {
+          kind: "file",
+          parent: root,
+          item: { name: current.name, path: current.getPath() },
+        });
+        treeView.selectedEntries.add(retired);
+        treeView.lastFocusedEntry = retired;
+      }
+      treeView.reconcileSelection(treeView.treeEntries);
+      assert.equal(reads.mock.callCount(), 0);
+      assert.equal(treeView.selectedEntries.size, files.length);
+      assert.ok(files.every((file) => treeView.selectedEntries.has(file)));
+      assert.ok(treeView.lastFocusedEntry === files.at(-1), "focus followed the new model");
+    });
   });
 
   describe("copying the selected entry's path", () => {

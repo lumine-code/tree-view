@@ -238,6 +238,10 @@ describe("Tree View scrollbar with sticky directory headers", () => {
       treeView.setScrollTop(extra[1100].top);
       checkCoverage();
       assert.equal(previous.isConnected, false);
+      assert.equal(previous.treeEntry, null);
+      assert.equal(previous.file, null);
+      assert.equal(previous.getPath(), undefined);
+      assert.equal(extra[700].mountedViews, null);
       assert.equal(extra[700].views.size, 0);
     });
 
@@ -418,6 +422,7 @@ describe("Tree View scrollbar with sticky directory headers", () => {
       observer.observe(element, { childList: true, attributes: true, subtree: true });
     const depth = t.mock.method(headers[1].style, "setProperty");
     const sync = t.mock.method(headers[1].treeRowView, "sync");
+    const collect = t.mock.method(treeView, "collectStickyHeaderEntries");
     const icons = t.mock.method(lumine.icons, "applyTo");
     try {
       for (let i = 1; i <= 100; i++) {
@@ -428,6 +433,7 @@ describe("Tree View scrollbar with sticky directory headers", () => {
       assert.deepEqual(observer.takeRecords(), []);
       assert.equal(depth.mock.callCount(), 0);
       assert.equal(sync.mock.callCount(), 0);
+      assert.equal(collect.mock.callCount(), 0);
       assert.equal(icons.mock.callCount(), 0);
       assert.deepEqual(Array.from(treeView.stickyHeaderList.children), headers);
     } finally {
