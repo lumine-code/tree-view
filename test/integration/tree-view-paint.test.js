@@ -16,6 +16,43 @@ describe("TreeView row model and sticky headers", () => {
     return tree;
   }
 
+  it("paints opaque tree backgrounds on the scrollport without accumulating alpha", (t) => {
+    const tree = styledTree(t);
+    const viewport = document.createElement("div");
+    viewport.className = "tree-view-viewport";
+    const scroller = document.createElement("div");
+    scroller.className = "tree-view-scroller";
+    const list = document.createElement("ol");
+    list.className = "tree-view-root";
+    scroller.append(list);
+    viewport.append(scroller);
+    tree.append(viewport);
+    globalThis.attachToDOM(tree);
+
+    // Relative colors and literal RGB colors have different CSS serializations.
+    const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    function pixel(element) {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = getComputedStyle(element).backgroundColor;
+      context.fillRect(0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data];
+    }
+
+    for (const [color, alpha] of [
+      ["#eaeaeb", 255],
+      ["rgb(24 25 26)", 255],
+      ["rgb(60 80 90 / 80%)", 204],
+      ["transparent", 0],
+    ]) {
+      tree.style.setProperty("--tree-view-background-color", color);
+      const panel = pixel(tree);
+      assert.equal(panel[3], alpha, color);
+      const expected = alpha === 255 ? panel : [0, 0, 0, 0];
+      assert.deepEqual(pixel(scroller), expected, color);
+      assert.deepEqual(pixel(list), expected, color);
+    }
+  });
+
   it("keeps scrolling and sticky paint in separate surfaces", (t) => {
     const tree = styledTree(t);
     tree.tabIndex = -1;

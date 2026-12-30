@@ -71,6 +71,10 @@
     overflow: auto;
     overflow-anchor: none;
     background: inherit;
+    /* An opaque scrollport lets Chromium composite the file list separately
+       from the editor without losing subpixel text. Leave translucent colors
+       on the panel alone so multiple coats don't change their opacity. */
+    background-color: rgb(from var(--tree-view-background) r g b / round(down, alpha, 1));
   }
 
   .tree-view-operation-status {
