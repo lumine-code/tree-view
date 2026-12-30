@@ -61,6 +61,22 @@ describe("tree entries with unsaved buffers", () => {
     return model;
   }
 
+  it("keeps a second copy subscribed as the original and its replacement retire", async () => {
+    const original = file();
+    const pinned = file();
+    original.destroy();
+    buffer.insert([0, 0], "changed");
+    assert.equal(original.status, null);
+    assert.equal(pinned.status, "modified");
+    const replacement = file();
+    assert.equal(replacement.status, "modified");
+    replacement.destroy();
+    buffer.undo();
+    await flushMicrotasks();
+    assert.equal(pinned.status, null);
+    assert.equal(replacement.status, "modified");
+  });
+
   it("updates the file and its directory before save and clears them on undo", async () => {
     const entry = file();
     const parent = directory();

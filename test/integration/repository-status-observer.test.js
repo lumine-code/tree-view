@@ -44,6 +44,65 @@ function schedulerForTest() {
 }
 
 describe("RepositoryStatusObserver", () => {
+  it("bounds reset and rerouting reads and keeps changes arriving between slices", () => {
+    const scheduler = schedulerForTest();
+    let publish;
+    const repository = {
+      getStatusPathKey: (file) => file,
+      onDidChangeStatusPaths(callback) {
+        publish = (files, reset = false) =>
+          callback({ files, reset, directories: [], ignoredFiles: [], ignoredDirectories: [] });
+        return new Disposable();
+      },
+    };
+    const observer = new RepositoryStatusObserver({
+      getRepository: () => repository,
+      schedule: (callback) => scheduler.schedule(callback),
+      batchSize: 2,
+      timeSliceMs: Infinity,
+    });
+    const updates = [];
+    const add = (path, label = path) =>
+      observer.observe({ path }, { onSnapshot: () => updates.push(label) });
+    const handles = ["a", "b", "c", "d", "e"].map((key) => add(key));
+    const state = observer.repositoryStates.get(repository);
+    let reads = 0;
+    for (const set of [state.registrations, observer.registrations]) {
+      const values = set.values.bind(set);
+      set.values = set[Symbol.iterator] = function* () {
+        for (const registration of values()) {
+          reads++;
+          yield registration;
+        }
+      };
+    }
+    publish([], true);
+    scheduler.runNext();
+    assert.equal(reads, 2);
+    assert.deepEqual(updates, ["a", "b"]);
+    handles[2].dispose();
+    const replacement = add("c", "new");
+    const duplicate = add("d", "pinned");
+    publish(["a", "d"]);
+    scheduler.runAll();
+    assert.deepEqual(updates, ["a", "b", "d", "e", "a", "pinned"]);
+    duplicate.dispose();
+    updates.length = 0;
+    publish(["d", "c"]);
+    scheduler.runAll();
+    assert.deepEqual(updates, ["d", "new"]);
+    reads = 0;
+    observer.repositoriesChanged();
+    scheduler.runNext();
+    assert.equal(reads, 2);
+    replacement.dispose();
+    for (const handle of handles) handle.dispose();
+    scheduler.runAll();
+    assert.equal(observer.repositoryStates.size, 0);
+    assert.equal(observer.registrations.size, 0);
+    observer.destroy();
+  });
+
   it("keeps a replacement subscribed when the last listener disposes reentrantly", () => {
     const scheduler = schedulerForTest();
     const listeners = [];
