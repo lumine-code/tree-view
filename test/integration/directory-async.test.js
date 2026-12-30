@@ -508,6 +508,67 @@ describe("TreeView Directory asynchronous initial loading", () => {
     for (const model of directory.entries.values()) assert.ok(model instanceof Directory);
   });
 
+  it("uses a newer full scan when the readiness check finishes late", async (t) => {
+    const entered = gate();
+    const release = gate();
+    const access = fs.promises.access;
+    t.mock.method(fs.promises, "access", async (target, ...args) => {
+      if (target !== directoryPath) return access(target, ...args);
+      entered.resolve();
+      await release.promise;
+    });
+    watcherReady.resolve();
+    await directory.expand();
+    await entered.promise;
+    entries.push({ name: "new.txt", kind: "file" });
+    await directory.reloadAsync({ rescan: true });
+    release.resolve();
+    await nextTurn();
+    assert.equal(asyncCallCount("readdir"), 2, "one initial listing and one explicit refresh");
+    assert.ok(directory.entries.has("new.txt"));
+  });
+
+  it("publishes isolated edits promptly and bounds continuous membership bursts", async (t) => {
+    let change;
+    watcher.onDidChange = (callback) => {
+      change = callback;
+      return new Disposable();
+    };
+    const watching = directory.watch();
+    await nextTurn();
+    let now = 0;
+    t.mock.method(performance, "now", () => now);
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const batches = [];
+    t.mock.method(directory, "reloadAsync", async ({ changedNames }) => {
+      batches.push([...changedNames]);
+    });
+    const advance = (ms) => {
+      now += ms;
+      t.mock.timers.tick(ms);
+    };
+    const create = (name) => change([{ action: "created", path: path.join(directoryPath, name) }]);
+    create("first");
+    advance(16);
+    assert.deepEqual(batches, [["first"]]);
+    for (const name of ["a", "b", "c", "d", "e"]) {
+      create(name);
+      advance(40);
+    }
+    assert.deepEqual(batches[1], ["a", "b", "c", "d", "e"]);
+    create("tail");
+    advance(79);
+    assert.equal(batches.length, 2);
+    advance(1);
+    assert.deepEqual(batches[2], ["tail"]);
+    create("cancelled");
+    directory.collapse();
+    advance(200);
+    watcherReady.resolve();
+    await watching;
+    assert.equal(batches.length, 3);
+  });
+
   it("retains a complete listing on transient I/O errors and removes a genuinely missing file", async () => {
     await directory.reloadAsync();
     const retained = directory.entries.get("first.txt");
