@@ -255,6 +255,42 @@ describe("TreeView file operation process", () => {
     assert.equal(fs.readFileSync(destinationPath, "utf8"), "destination");
   });
 
+  for (const directorySource of [false, true]) {
+    const code = directorySource ? "ENOTDIR" : "EISDIR";
+    it(`reports ${code} for the same incompatible entries after their timestamps change`, async () => {
+      const source = path.join(rootPath, "from");
+      const destination = path.join(rootPath, "to");
+      const file = directorySource ? destination : source;
+      const directory = directorySource ? source : destination;
+      fs.writeFileSync(file, "keep this file");
+      fs.mkdirSync(directory);
+      operations = new FileOperationProcess({
+        onConflict() {
+          fs.utimesSync(file, 1000000000, 1000000000);
+          return "replace";
+        },
+      });
+      await assert.rejects(operations.run("move", source, destination), { code });
+      assert.equal(fs.readFileSync(file, "utf8"), "keep this file");
+      assert.deepEqual(fs.readdirSync(directory), []);
+    });
+  }
+
+  it("does not overwrite a file that takes the place of a conflicting directory", async () => {
+    const { sourcePath, destinationPath } = sourceFile(rootPath);
+    fs.mkdirSync(destinationPath);
+    operations = new FileOperationProcess({
+      onConflict() {
+        fs.renameSync(destinationPath, path.join(rootPath, "previous-folder"));
+        fs.writeFileSync(destinationPath, "new occupant");
+        return "replace";
+      },
+    });
+    await assert.rejects(operations.run("move", sourcePath, destinationPath), { code: "ESTALE" });
+    assert.equal(fs.readFileSync(sourcePath, "utf8"), "source");
+    assert.equal(fs.readFileSync(destinationPath, "utf8"), "new occupant");
+  });
+
   it("treats distinct hardlinks as a conflict rather than a completed rename", async (t) => {
     const { sourcePath, destinationPath } = sourceFile(rootPath, "shared");
     fs.linkSync(sourcePath, destinationPath);
