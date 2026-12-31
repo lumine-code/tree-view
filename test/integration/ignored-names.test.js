@@ -10,6 +10,18 @@ function matcherFor(ignoredNames) {
 }
 
 describe("IgnoredNames", () => {
+  it("uses the listed parent for root files and keeps the full path below it", (t) => {
+    const ignored = matcherFor(["/hidden.png", "one/two/nested.png"]);
+    const nested = path.join("proj", "one", "two");
+    const relative = t.mock.method(path, "relative");
+    assert.equal(ignored.matches(path.join("proj", "hidden.png"), "proj"), true);
+    assert.equal(ignored.matches(path.join("proj", "visible.png"), "proj"), false);
+    assert.equal(relative.mock.callCount(), 0);
+    assert.equal(ignored.matches(path.join(nested, "hidden.png"), nested), false);
+    assert.equal(ignored.matches(path.join(nested, "nested.png"), nested), true);
+    assert.equal(ignored.matches(path.join(nested, "nested.png")), true);
+  });
+
   it("matches a bare name anywhere in a path", () => {
     const ignored = matcherFor([".git"]);
 
