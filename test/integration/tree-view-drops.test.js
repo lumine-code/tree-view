@@ -170,6 +170,23 @@ describe("TreeView OS file drops", () => {
     assert.equal(treeView.pastePaths.mock.callCount(), 0);
   });
 
+  it("keeps both files from a native drop under distinct names", async (t) => {
+    const second = path.join(folderPath, "incoming.txt");
+    fs.writeFileSync(second, "second");
+    await showTree(t);
+    treeView.pastePaths.mock.restore();
+    const confirm = t.mock.method(lumine.window, "confirm", async () => 0);
+    const target = treeView.elementForTreeEntry(treeView.roots[0]);
+    dispatchDrag(t, "drop", target, transferFor([filePath, second]));
+    await treeView.onDrop.mock.calls.at(-1).result;
+
+    assert.equal(confirm.mock.callCount(), 1);
+    assert.equal(fs.readFileSync(path.join(projectPath, "incoming.txt"), "utf8"), "incoming\n");
+    assert.equal(fs.readFileSync(path.join(projectPath, "incoming (2).txt"), "utf8"), "second");
+    assert.equal(fs.existsSync(filePath), false);
+    assert.equal(fs.existsSync(second), false);
+  });
+
   it("adds all directories from a mixed native drop in one project change and pastes the file", async (t) => {
     const secondFolderPath = path.join(temporaryPath, "another-folder");
     fs.mkdirSync(secondFolderPath);

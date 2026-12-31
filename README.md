@@ -79,6 +79,14 @@ The ordinary rename confirmation changes the path without waiting for language s
 
 Tree view moves update the paths of open documents in the initiating workspace while preserving edits and view state. External renames follow the separate [document-move policy](https://github.com/lumine-code/lumine/blob/master/docs/file-watching.md#document-moves), keeping unsaved contents at their original path.
 
+When two items in a drag or cut-and-paste operation would land at the same path, Tree View asks once before moving anything.
+
+- **Keep all** uses the first available names, such as `model.png`, `model (2).png` and `model (3).png`. It preserves existing files and reserves names explicitly included in the selection. Folders that share a destination get separate names.
+- **Skip conflicts** leaves every item with a conflicting name in place and moves the rest.
+- **Cancel** leaves the entire selection in place.
+
+If only one file targets an existing file, the usual replace, skip and cancel choices still apply. Copying continues to use the Duplicate Copy Name Style setting.
+
 While you drag, the tree keeps rows in place so the folder under the pointer stays put. Entries that disappear from their original location are dimmed and crossed out. You can still scroll, but you cannot drop onto a crossed-out folder. The tree updates when you drop or cancel.
 
 ## Services

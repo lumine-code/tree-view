@@ -39,6 +39,33 @@ describe("TreeView drop targets and selection", () => {
     );
   }
 
+  it("numbers conflicting files in tree order on an internal drop", async (t) => {
+    const sources = entries.slice(0, 2).map((entry) => path.join(entry.getPath(), "model.png"));
+    for (const [index, source] of sources.entries()) {
+      fs.writeFileSync(source, String(index));
+      await entries[index].expand();
+    }
+    const [first, second] = sources.map((source) => tree.treeEntryForPath(source));
+    tree.selectEntry(second);
+    tree.selectMultipleEntries(first);
+    assert.deepEqual(tree.selectedPaths(), sources);
+    tree.pastePaths.mock.restore();
+    const confirm = t.mock.method(lumine.window, "confirm", async () => 0);
+    const drop = t.mock.method(tree, "onDrop");
+    const target = tree.elementForTreeEntry(entries[2]);
+    drag("dragstart", tree.elementForTreeEntry(first));
+    drag("dragover", target);
+    drag("drop", target);
+    drag("dragend", target);
+    await drop.mock.calls.at(-1).result;
+
+    assert.equal(confirm.mock.callCount(), 1);
+    const folder = entries[2].getPath();
+    assert.equal(fs.readFileSync(path.join(folder, "model.png"), "utf8"), "0");
+    assert.equal(fs.readFileSync(path.join(folder, "model (2).png"), "utf8"), "1");
+    assert.ok(sources.every((source) => !fs.existsSync(source)));
+  });
+
   it("keeps the destination under the pointer until drop and publishes one new layout", async (t) => {
     const root = tree.roots[0];
     const above = entries[0];

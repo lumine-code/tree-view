@@ -620,7 +620,8 @@ describe("TreeView completed file operations", () => {
     assert.deepEqual(completed, [childPath, siblingPath]);
   });
 
-  it("rejects concrete destination collisions before the will callback", async (t) => {
+  it("can cancel a collision inside a merge before the will callback", async (t) => {
+    const confirm = t.mock.method(lumine.window, "confirm", async () => 2);
     const mergedSourcePath = path.join(temporaryPath, "merged", "group");
     const mergedChildPath = path.join(mergedSourcePath, "same.txt");
     const directSourcePath = path.join(temporaryPath, "direct", "same.txt");
@@ -643,6 +644,8 @@ describe("TreeView completed file operations", () => {
 
     await treeView.movePlans(plans);
 
+    assert.equal(confirm.mock.callCount(), 1);
+    assert.ok(confirm.mock.calls[0].arguments[0].detail.includes("same.txt"));
     assert.equal(treeView.fileOperationEvents.will.mock.callCount(), 0);
     assert.equal(treeView.fileOperationProcess.run.mock.callCount(), 0);
     assert.equal(fs.readFileSync(mergedChildPath, "utf8"), "merged");

@@ -74,6 +74,8 @@ The optional `updateReferences` boolean in a will-rename payload says whether th
 
 A copy is a create operation and a move is a rename operation. A multi-entry paste or drop produces one plural will callback, queues nothing until every listener accepts it, preserves deterministic child-before-parent move order, and produces one plural did callback after all entries settle. When a directory is merged only the child or subtree roots that physically moved are reported; cancelled, skipped, and failed entries never masquerade as completed top-level operations.
 
+Tree View resolves shared move destinations before calling `onWillRenameFiles`. With **Keep all**, `newPath` already contains the chosen number where needed. With **Skip conflicts**, the batch omits all entries competing for the same path. Cancelling the dialog or skipping the entire batch invokes neither rename callback.
+
 ## Teardown
 
 Dispose every returned registration when the consuming package deactivates.
