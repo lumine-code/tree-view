@@ -41,7 +41,10 @@ describe("TreeView move name conflicts", () => {
       newPath: path.join(target, name),
       isDirectory,
     }));
-    assert.equal(warning.mock.callCount(), 0);
+    assert.deepEqual(
+      warning.mock.calls.map(({ arguments: [message, options] }) => [message, options?.detail]),
+      [],
+    );
     assert.equal(will.mock.callCount(), 1);
     assert.equal(did.mock.callCount(), 1);
     assert.equal(will.mock.calls[0].arguments[0], "willRename");
