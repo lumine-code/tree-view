@@ -291,6 +291,45 @@ describe("TreeView move name conflicts", () => {
     });
   }
 
+  for (const change of ["metadata", "contents"]) {
+    it(`rechecks ${change} on the second source after the first rename`, async () => {
+      const a = file("a/model.txt");
+      const b = file("b/model.txt");
+      const before = fs.statSync(b);
+      tree.onEntryMoved(({ initialPath }) => {
+        if (initialPath !== a) return;
+        if (change === "metadata") {
+          // Change ctime only, restoring the original permissions and leaving mtime intact.
+          fs.chmodSync(b, 0o444);
+          fs.chmodSync(b, before.mode & 0o777);
+        } else {
+          fs.writeFileSync(b, "c/model.txt");
+          fs.utimesSync(b, before.atime, new Date(1000000000000));
+        }
+      });
+      await tree.pastePaths([a, b], "cut", target);
+      if (change === "metadata" && process.platform === "win32") {
+        expectRenames([
+          [a, "model.txt"],
+          [b, "model (2).txt"],
+        ]);
+        assert.equal(read("model (2).txt"), "b/model.txt");
+      } else {
+        assert.equal(warning.mock.callCount(), 1);
+        assert.match(warning.mock.calls[0].arguments[1].detail, /changed while/);
+        assert.equal(
+          fs.readFileSync(b, "utf8"),
+          change === "contents" ? "c/model.txt" : "b/model.txt",
+        );
+        assert.equal(fs.existsSync(path.join(target, "model (2).txt")), false);
+        assert.deepEqual(
+          did.mock.calls[0].arguments[1].files.map((f) => f.oldPath),
+          [a],
+        );
+      }
+    });
+  }
+
   it("retains the ordinary replace prompt for one existing destination and a repeated source", async () => {
     const a = file("a/x.txt");
     file("assets/x.txt");
