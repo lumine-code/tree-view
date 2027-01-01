@@ -461,6 +461,7 @@ describe("TreeView restoring expanded descendants", () => {
       assert.equal(treeView.scroller.scrollWidth, oldWidth);
       const probe = treeView.list.querySelector(".tree-view-widths");
       assert.equal(probe.getAttribute("aria-hidden"), "true");
+      assert.equal(probe.getAttribute("data-scrollbar"), "none");
       treeView.expandDirectory(false);
       assert.equal(treeView.selectedEntry(), parent);
       if (mode === "discards") {
