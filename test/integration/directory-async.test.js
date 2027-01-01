@@ -822,6 +822,25 @@ describe("TreeView Directory asynchronous initial loading", () => {
     assert.equal(directory.entries.size, entries.length);
   });
 
+  it("defers file status reads until a row in a large listing is inspected", async (t) => {
+    entries = Array.from({ length: 600 }, (_, i) => ({ name: `file-${i}.txt`, kind: "file" }));
+    const lookup = t.mock.method(lumine.repositories, "getBufferStatusSummary");
+    await directory.reloadAsync();
+    assert.equal(directory.entries.size, entries.length);
+    assert.equal(lookup.mock.callCount(), 0);
+    const file = directory.entries.get("file-321.txt");
+    const unseen = directory.entries.get("file-599.txt");
+    assert.equal(file.status, null);
+    assert.equal(file.staged, false);
+    const change = file.onDidStatusChange(() => {});
+    assert.equal(lookup.mock.callCount(), 1);
+    change.dispose();
+    directory.collapse();
+    assert.ok(unseen.destroyed && file.destroyed);
+    assert.equal(unseen.status, null);
+    assert.equal(lookup.mock.callCount(), 1, "reading a retired row cannot start observation");
+  });
+
   it("disposes prepared models without publishing a partial wide directory on collapse", async (t) => {
     entries = Array.from({ length: 600 }, (_, i) => ({ name: `file-${i}.txt`, kind: "file" }));
     mockAsync("lstat", async () => statsFor("file"));

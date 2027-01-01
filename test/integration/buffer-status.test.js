@@ -40,11 +40,12 @@ describe("tree entries with unsaved buffers", () => {
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
 
-  function file(candidate = filePath) {
+  function file(candidate = filePath, deferStatus = false) {
     const model = new File({
       name: path.basename(candidate),
       fullPath: candidate,
       realPath: candidate,
+      deferStatus,
     });
     models.push(model);
     return model;
@@ -94,6 +95,69 @@ describe("tree entries with unsaved buffers", () => {
     buffer.insert([0, 0], "changed");
     assert.equal(file().status, "modified");
     assert.equal(directory().status, "modified");
+  });
+
+  it("picks up edits made offscreen before the first status listener and follows undo", async (t) => {
+    const parent = directory();
+    const watch = t.mock.method(observer, "observe");
+    const entry = file(filePath, true);
+    buffer.insert([0, 0], "changed");
+    assert.equal(parent.status, "modified");
+    assert.equal(watch.mock.callCount(), 0);
+    const change = t.mock.fn();
+    const listener = entry.onDidStatusChange(change);
+    assert.equal(entry.status, "modified");
+    assert.equal(watch.mock.callCount(), 1);
+    assert.equal(change.mock.callCount(), 0);
+    buffer.undo();
+    await flushMicrotasks();
+    assert.equal(entry.status, null);
+    assert.equal(change.mock.callCount(), 1);
+    listener.dispose();
+  });
+
+  it("keeps offscreen moves and ignore filtering current without subscribing every file", (t) => {
+    repository.getStatusSnapshot = () => ({
+      initialized: true,
+      includesIgnored: true,
+      generation: 1,
+    });
+    repository.getStatusPathKey = (file) => path.relative(root, file);
+    repository.onDidChangeStatusPaths = () => new Disposable();
+    const watch = t.mock.method(observer, "observe");
+    const entry = file(filePath, true);
+    const next = path.join(root, "later.txt");
+    assert.equal(routing.knownIgnoreStatus(repository, filePath, entry), undefined);
+    assert.equal(watch.mock.callCount(), 0);
+    summary = { modified: true, staged: true, unstaged: false };
+    const moves = routing.beginMove([{ oldPath: filePath, newPath: next }]);
+    assert.equal(moves.length, 1);
+    assert.equal(watch.mock.callCount(), 1);
+    const destination = file(next, true);
+    summary = null;
+    assert.equal(destination.staged, true);
+    assert.equal(destination.status, "modified");
+    routing.completeMove(moves);
+    assert.equal(destination.status, null);
+    assert.equal(entry.status, null);
+  });
+
+  it("releases a failed initial observation and retries an offscreen status read", () => {
+    const listeners = observer.listeners.size;
+    const registrations = routing.registrations.size;
+    const read = repository.getPathStatusSummary;
+    repository.getPathStatusSummary = () => {
+      throw new Error("status unavailable");
+    };
+    assert.throws(() => file(), /status unavailable/);
+    assert.equal(routing.registrations.size, registrations);
+    const deferred = file(filePath, true);
+    assert.throws(() => deferred.status, /status unavailable/);
+    assert.equal(observer.listeners.size, listeners);
+    repository.getPathStatusSummary = read;
+    summary = { added: true, staged: true };
+    assert.equal(deferred.status, "added");
+    assert.equal(deferred.staged, true);
   });
 
   it("keeps dirty files and their folders neutral outside Git", async () => {
