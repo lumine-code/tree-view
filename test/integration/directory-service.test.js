@@ -175,6 +175,22 @@ describe("tree-view.directory", () => {
     assert.deepEqual(names(await service.listFiles(directoryPath)), ["b.css", "a.js"]);
   });
 
+  it("uses cooperative sorting for a wide image directory and preserves the captured policy", async (t) => {
+    const sorting = require("../../lib/entries/entry-sorting");
+    const sort = t.mock.method(sorting, "sortEntriesAsync");
+    const expected = Array.from(
+      { length: 1031 },
+      (_, index) => `photo${index}.${index % 2 ? "png" : "jpg"}`,
+    );
+    entries = expected.toReversed().map((name) => ({ name, kind: "file" }));
+    entries.splice(510, 0, { name: "photo2", kind: "directory" });
+    const listing = service.listFiles(directoryPath);
+    lumine.config.set("tree-view.sortByExtension", true);
+    assert.deepEqual(names(await listing), expected);
+    assert.equal(sort.mock.callCount(), 1);
+    assert.equal(sort.mock.calls[0].arguments[0].length, expected.length);
+  });
+
   it("uses the default tree order when sorting configuration is unavailable", async (t) => {
     const getConfig = lumine.config.get.bind(lumine.config);
     t.mock.method(lumine.config, "get", (key, ...args) => {
