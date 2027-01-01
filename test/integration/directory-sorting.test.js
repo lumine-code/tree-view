@@ -36,6 +36,26 @@ const MIXED_ENTRIES = [
   { name: "file-link", kind: "file", symlink: true },
 ];
 
+it("merges descending runs, retaining the original order at touching boundaries", async () => {
+  for (const count of [513, 1024, 2059]) {
+    const records = Array.from({ length: count }, (_, index) => {
+      const number = index === 512 ? 511 : index;
+      return { kind: "file", name: `file-${count - number}.jpg`, index };
+    });
+    for (const sortMethod of ["default", "natural"]) {
+      const options = { sortMethod };
+      const expected = sortEntries(records.slice(), options);
+      const actual = await sortEntriesAsync(records.slice(), options, () => true);
+      assert.deepEqual(
+        actual.map((item) => item.index),
+        expected.map((item) => item.index),
+      );
+      const boundary = actual.indexOf(records[511]);
+      assert.ok(actual[boundary + 1] === records[512], "left run kept the first equal item");
+    }
+  }
+});
+
 it("keeps Unicode spelling, stable ties and mixed folders across asynchronous sort runs", async () => {
   const records = Array.from({ length: 1543 }, (_, i) => ({
     ...MIXED_ENTRIES[(i * 13) % MIXED_ENTRIES.length],
