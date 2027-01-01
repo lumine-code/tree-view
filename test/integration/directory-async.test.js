@@ -413,6 +413,43 @@ describe("TreeView Directory asynchronous initial loading", () => {
     assert.deepEqual(publications, [["latest.txt"]]);
   });
 
+  it("builds normalized paths for wide inventories and refreshes the source of a compact row", async () => {
+    lumine.config.set("tree-view.squashDirectoryNames", true);
+    entries = Array.from({ length: 518 }, (_, i) => ({ name: `file ${i} #%.txt`, kind: "file" }));
+    entries.push({ name: "folder", kind: "directory" });
+    const folder = path.join(directoryPath, "folder");
+    const nested = path.join(folder, "nested");
+    const list = entries.map(({ name }) => name);
+    mockAsync("readdir", async (dir) => {
+      if (dir === directoryPath) return list;
+      if (dir === folder) return ["nested"];
+      return [];
+    });
+    mockAsync("lstat", async (file) =>
+      statsFor(file === folder || file === nested ? "directory" : "file"),
+    );
+    await directory.reloadAsync();
+    const original = directory.entries.get("folder");
+    assert.equal(original.sourcePath, folder);
+    assert.equal(original.path, nested);
+    const expected = list.map((name) => path.join(directoryPath, name));
+    assert.deepEqual(
+      list.map((name) => {
+        const entry = directory.entries.get(name);
+        return entry.sourcePath ?? entry.path;
+      }),
+      expected,
+    );
+    fs.promises.lstat.mock.resetCalls();
+    await directory.reloadAsync({ rescan: true });
+    assert.ok(directory.entries.get("folder") === original, "retained the compact directory");
+    const reads = globalThis
+      .callArgs(fs.promises.lstat)
+      .map(([file]) => file)
+      .filter(isFixturePath);
+    assert.deepEqual(reads.toSorted(), expected.toSorted());
+  });
+
   it("checks a write without listing siblings and reads only new or changed names on a wide refresh", async () => {
     entries = Array.from({ length: 600 }, (_, i) => ({ name: `file-${i}`, kind: "file" }));
     await directory.reloadAsync();
