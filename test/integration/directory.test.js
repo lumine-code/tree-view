@@ -55,7 +55,7 @@ function createDirectory(
   t,
   fullPath,
   repository,
-  { isRoot = false, ignoredNames, isExpanded = false } = {},
+  { isRoot = false, ignoredNames, isExpanded = false, useSyncFS = true } = {},
 ) {
   const getForPathResult = repository;
   t.mock.method(lumine.repositories, "getForPath", () => getForPathResult);
@@ -65,7 +65,7 @@ function createDirectory(
     isRoot,
     expansionState: { isExpanded },
     ignoredNames: ignoredNames ?? { matches: () => false },
-    useSyncFS: true,
+    useSyncFS,
   });
 }
 
@@ -240,6 +240,37 @@ describe("TreeView Directory decorations and Git status", () => {
       lumine.config.set("tree-view.squashDirectoryNames", previous);
     }
   });
+
+  for (const useSyncFS of [true, false]) {
+    it(`keeps both ends of a compact path distinct from a link with useSyncFS=${useSyncFS}`, async (t) => {
+      const previous = lumine.config.get("tree-view.squashDirectoryNames");
+      const root = makeTemporaryDirectory("squashed-link");
+      const target = makeTemporaryDirectory("link-target");
+      const parent = path.join(root, "first", "second");
+      const link = path.join(parent, "link");
+      const type = process.platform === "win32" ? "junction" : "dir";
+      fs.mkdirSync(parent, { recursive: true });
+      fs.mkdirSync(path.join(target, "only"));
+      fs.symlinkSync(target, link, type);
+      try {
+        lumine.config.set("tree-view.squashDirectoryNames", true);
+        directory = createDirectory(t, root, null, { isRoot: true, useSyncFS });
+        if (useSyncFS) directory.reload();
+        else await directory.reloadAsync();
+        const row = directory.entries.get("first");
+        assert.equal(row.path, parent);
+        if (useSyncFS) row.reload();
+        else await row.reloadAsync();
+        const alias = row.entries.get("link");
+        assert.ok(alias.symlink);
+        assert.equal(alias.path, link);
+        assert.equal(alias.realPath, fs.realpathSync(target));
+      } finally {
+        fs.unlinkSync(link);
+        lumine.config.set("tree-view.squashDirectoryNames", previous);
+      }
+    });
+  }
 });
 
 // The registry discovers repositories asynchronously — it scans each project

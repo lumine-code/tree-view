@@ -1029,7 +1029,9 @@ describe("TreeView Directory asynchronous initial loading", () => {
       if (fullPath === nestedPath) return ["first.txt", "second.txt"];
       throw new Error(`Unexpected directory read: ${fullPath}`);
     });
-    mockAsync("stat", async (fullPath) => statsFor(fullPath === nestedPath ? "directory" : "file"));
+    mockAsync("lstat", async (fullPath) =>
+      statsFor(fullPath === nestedPath || fullPath === squashedPath ? "directory" : "symlink"),
+    );
     mockAsync("realpath", async (fullPath) =>
       fullPath === nestedPath ? canonicalDirectoryPath : canonicalFilePath,
     );

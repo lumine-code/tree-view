@@ -126,6 +126,41 @@ describe("TreeView restoring expanded descendants", () => {
     return readPaths;
   }
 
+  it("stops a recursive expansion at ancestor links but still opens sibling aliases", async (t) => {
+    const type = process.platform === "win32" ? "junction" : "dir";
+    const back = fullPath("A/B/back");
+    const alias = fullPath("A/alias");
+    t.mock.method(Directory.prototype, "watch", async () => {});
+    // Bound a failed recursive walk even if the filesystem follows the loop.
+    const read = Directory.prototype.reloadAsync;
+    const visits = [];
+    t.mock.method(Directory.prototype, "reloadAsync", function (options) {
+      if (this.path === back || this.path.startsWith(back + path.sep)) {
+        visits.push(this.path);
+        if (this.path !== back) return Promise.resolve();
+      }
+      return read.call(this, options);
+    });
+    fs.symlinkSync(fullPath("A"), back, type);
+    fs.symlinkSync(fullPath("A/closed"), alias, type);
+    try {
+      const parent = treeView.treeEntryForPath(fullPath("A"));
+      await track(parent.expand(true));
+      assert.deepEqual(visits, []);
+      assert.ok(treeView.treeEntryForPath(alias).isExpanded);
+      assert.ok(treeView.treeEntryForPath(fullPath("A/closed")).isExpanded);
+      assert.ok(treeView.treeEntryForPath(fullPath("A/B/C")).isExpanded);
+      const link = treeView.treeEntryForPath(back);
+      assert.ok(link.directory.symlink && !link.isExpanded);
+      await track(link.expand());
+      assert.ok(link.isExpanded);
+      assert.deepEqual(visits, [back]);
+    } finally {
+      fs.unlinkSync(alias);
+      fs.unlinkSync(back);
+    }
+  });
+
   function observePresentation(t) {
     const snapshots = [];
     const renderVisibleRows = treeView.renderVisibleRows;
