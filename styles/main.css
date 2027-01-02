@@ -350,8 +350,8 @@
   }
 
   .directory > .tree-view-root-disclosure::before {
-    content: "\f0a3"; /* chevron-down */
-    font-family: "Octicons Regular";
+    content: var(--icon-glyph-chevron-down); /* chevron-down */
+    font-family: var(--icon-glyph-font);
     font-size: var(--ui-disclosure-size);
     font-style: normal;
     font-weight: normal;
@@ -360,7 +360,7 @@
   }
 
   .directory.collapsed > .tree-view-root-disclosure::before {
-    content: "\f078"; /* chevron-right */
+    content: var(--icon-glyph-chevron-right); /* chevron-right */
     translate: 1px 0;
   }
 
@@ -421,13 +421,13 @@
     }
 
     .directory > .tree-view-disclosure:not(.tree-view-root-disclosure)::before {
-      content: "\f0a3"; /* chevron-down */
+      content: var(--icon-glyph-chevron-down); /* chevron-down */
       position: static;
       width: auto;
       height: auto;
       background: none;
       clip-path: none;
-      font-family: "Octicons Regular";
+      font-family: var(--icon-glyph-font);
       font-size: var(--ui-disclosure-size);
       font-style: normal;
       font-weight: normal;
@@ -443,7 +443,7 @@
     }
 
     .directory.collapsed > .tree-view-disclosure:not(.tree-view-root-disclosure)::before {
-      content: "\f078"; /* chevron-right */
+      content: var(--icon-glyph-chevron-right); /* chevron-right */
       translate: 1px 0;
     }
   }
