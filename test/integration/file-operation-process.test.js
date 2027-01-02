@@ -264,13 +264,22 @@ describe("TreeView file operation process", () => {
       const directory = directorySource ? source : destination;
       fs.writeFileSync(file, "keep this file");
       fs.mkdirSync(directory);
+      const before = fs.statSync(file);
       operations = new FileOperationProcess({
         onConflict() {
-          fs.utimesSync(file, 1000000000, 1000000000);
+          // Backdating mtime before creation can also move birthtime on macOS.
+          // Exercise a metadata change while keeping the same entry identity.
+          const later = new Date(Math.max(before.birthtimeMs, before.mtimeMs) + 60000);
+          fs.utimesSync(file, later, later);
           return "replace";
         },
       });
       await assert.rejects(operations.run("move", source, destination), { code });
+      const after = fs.statSync(file);
+      assert.ok(after.mtimeMs > before.mtimeMs);
+      assert.equal(after.birthtimeMs, before.birthtimeMs);
+      assert.equal(after.dev, before.dev);
+      assert.equal(after.ino, before.ino);
       assert.equal(fs.readFileSync(file, "utf8"), "keep this file");
       assert.deepEqual(fs.readdirSync(directory), []);
     });
