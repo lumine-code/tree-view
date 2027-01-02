@@ -245,7 +245,9 @@ describe("TreeView Directory decorations and Git status", () => {
     it(`keeps both ends of a compact path distinct from a link with useSyncFS=${useSyncFS}`, async (t) => {
       const previous = lumine.config.get("tree-view.squashDirectoryNames");
       const root = makeTemporaryDirectory("squashed-link");
-      const target = makeTemporaryDirectory("link-target");
+      // Windows TEMP may contain an 8.3 alias. Give both readers the same
+      // junction target while keeping the original path to the link itself.
+      const target = fs.realpathSync.native(makeTemporaryDirectory("link-target"));
       const parent = path.join(root, "first", "second");
       const link = path.join(parent, "link");
       const type = process.platform === "win32" ? "junction" : "dir";
